@@ -66,6 +66,8 @@ En cada comando de PowerShell, recargar el PATH primero (Node y Git se instalaro
   `src/pages/admin/` — panel. Estilo moderno con tarjetas (3 dic 2026, `src/layouts/Admin.astro`): menú lateral con íconos y
   grupos en computador (≥ 64 rem), barra de arriba con "Registrar venta" y secciones que se deslizan en celular; tarjetas
   blancas sobre fondo cálido, tablas dentro de tarjetas. Clientes en tarjetas con barra del Círculo (`ListaClientes.astro`).
+  Inventario en tarjetas (4 dic 2026, `ListaInventario.astro`): cifras arriba, saltos por categoría, foto, existencias y
+  precios por peso destacados; "Tabla" (`?vista=tabla`) para costos. Prueba: `/pruebas/inventario`.
   Estilo sin sesión: `/pruebas/panel` (en desarrollo las páginas de `/pruebas` con este layout muestran el menú).
 - `src/pages/micirculo.astro` — /micirculo (28 nov 2026): el cliente ve su Círculo con su WhatsApp y su código del Círculo
   (formulario POST, sin caché, `noindex`; cuerpo en `MiCirculo.astro`). Función `mi_circulo(whatsapp, codigo)` para anon

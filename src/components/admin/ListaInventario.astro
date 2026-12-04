@@ -1,0 +1,616 @@
+---
+// Inventario en tarjetas (4 dic 2026): cifras del inventario arriba, accesos por categoría y una tarjeta por
+// producto con su foto, cuántas hay y la lista de precios destacada (cada peso disponible con su precio). Con
+// vista="tabla", la tabla de antes con costos y valores. La usan /admin/inventario y /pruebas/inventario.
+import { pesos } from '../../lib/formato';
+import { gramos, type Existencia } from '../../lib/inventario';
+
+export type PrecioPieza = { peso: number; precio: number; hay: number };
+export type ProductoInventario = Existencia & {
+  /** Primera foto (miniatura), si tiene. */
+  foto: string | null;
+  /** Cada peso disponible con su precio de hoy y cuántas hay, de menor a mayor. */
+  precios: PrecioPieza[];
+  /** Precio fijo por unidad (no se calcula por gramo). */
+  precioFijo: number | null;
+};
+
+interface Props {
+  productos: ProductoInventario[];
+  vista: 'tarjetas' | 'tabla';
+  /** Dirección de la página con los filtros actuales, para cambiar de vista sin perderlos. */
+  urlVista: (vista: 'tarjetas' | 'tabla') => string;
+  /** Dirección del filtro "solo bajo el mínimo". */
+  urlBajos: string;
+  /** Dónde abre cada producto (en /pruebas, ninguna parte). */
+  enlace?: (id: string) => string;
+}
+
+const { productos, vista, urlVista, urlBajos, enlace = (id: string) => `/admin/inventario/productos/${id}` } = Astro.props;
+
+const total = productos.reduce(
+  (t, p) => ({
+    piezas: t.piezas + p.disponibles,
+    gramos: t.gramos + Number(p.gramos),
+    costo: t.costo + Number(p.costo_cop),
+    valor: t.valor + Number(p.valor_cop),
+    bajos: t.bajos + (p.bajo_minimo ? 1 : 0),
+  }),
+  { piezas: 0, gramos: 0, costo: 0, valor: 0, bajos: 0 },
+);
+
+// Por categoría, en orden alfabético; dentro, primero los que tienen piezas.
+const grupos = new Map<string, ProductoInventario[]>();
+for (const p of productos) grupos.set(p.categoria, [...(grupos.get(p.categoria) ?? []), p]);
+const categorias = [...grupos.entries()]
+  .sort(([a], [b]) => a.localeCompare(b, 'es'))
+  .map(([nombre, lista]) => ({
+    nombre,
+    ancla: `cat-${nombre.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    piezas: lista.reduce((s, p) => s + p.disponibles, 0),
+    lista: [...lista].sort((a, b) => Number(b.disponibles > 0) - Number(a.disponibles > 0) || a.codigo.localeCompare(b.codigo)),
+  }));
+const piezasTexto = (n: number) => `${n} ${n === 1 ? 'pieza' : 'piezas'}`;
+---
+
+<section class="cifras" aria-label="Resumen del inventario">
+  <div class="cifra">
+    <span>Piezas disponibles</span>
+    <strong>{total.piezas.toLocaleString('es-CO')}</strong>
+    <small>{productos.length} {productos.length === 1 ? 'referencia' : 'referencias'}</small>
+  </div>
+  <div class="cifra">
+    <span>Oro en inventario</span>
+    <strong>{gramos(total.gramos)}</strong>
+    <small>18k</small>
+  </div>
+  <div class="cifra destacada">
+    <span>Valor de venta hoy</span>
+    <strong>{pesos(total.valor)}</strong>
+    <small>costo {pesos(total.costo)}</small>
+  </div>
+  <a class:list={['cifra', { alerta: total.bajos > 0 }]} href={urlBajos}>
+    <span>Bajo el mínimo</span>
+    <strong>{total.bajos}</strong>
+    <small>{total.bajos ? 'Ver cuáles' : 'Todo en orden'}</small>
+  </a>
+</section>
+
+<div class="barra-vista">
+  {
+    vista === 'tarjetas' && categorias.length > 1 && (
+      <nav class="saltos" aria-label="Categorías">
+        {categorias.map((c) => (
+          <a href={`#${c.ancla}`}>
+            {c.nombre} <small>{c.piezas}</small>
+          </a>
+        ))}
+      </nav>
+    )
+  }
+  <div class="cambiar-vista" role="group" aria-label="Vista">
+    <a href={urlVista('tarjetas')} aria-current={vista === 'tarjetas' ? 'page' : undefined}>Tarjetas</a>
+    <a href={urlVista('tabla')} aria-current={vista === 'tabla' ? 'page' : undefined}>Tabla</a>
+  </div>
+</div>
+
+{
+  vista === 'tarjetas' &&
+    categorias.map((c) => (
+      <section class="categoria" id={c.ancla}>
+        <h2>
+          {c.nombre} <small>{piezasTexto(c.piezas)}</small>
+        </h2>
+        <ul class="productos">
+          {c.lista.map((p) => {
+            const agotado = p.disponibles === 0;
+            return (
+              <li class:list={['producto', { agotado, inactivo: !p.activo }]}>
+                <div class="foto">
+                  {p.foto ? (
+                    <img src={p.foto} alt="" loading="lazy" decoding="async" />
+                  ) : (
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 3 21 12 12 21 3 12Z" />
+                    </svg>
+                  )}
+                  <span class:list={['existencias', { cero: agotado, baja: p.bajo_minimo && !agotado }]}>
+                    {agotado ? 'Agotado' : p.disponibles}
+                  </span>
+                </div>
+
+                <div class="info">
+                  <div class="titulo">
+                    <code>{p.codigo}</code>
+                    <a class="nombre" href={enlace(p.id)}>
+                      {p.nombre}
+                    </a>
+                    <div class="marcas">
+                      {!p.activo && <span class="etiqueta">Inactivo</span>}
+                      {p.bajo_minimo && <span class="etiqueta alerta">Bajo el mínimo ({p.stock_minimo})</span>}
+                    </div>
+                  </div>
+
+                  {p.precios.length > 0 ? (
+                    p.precioFijo !== null ? (
+                      <div class="precio-fijo">
+                        <strong>{pesos(p.precioFijo)}</strong>
+                        <span>por unidad · {p.precios.map((x) => `${gramos(x.peso)} (${x.hay})`).join(', ')}</span>
+                      </div>
+                    ) : (
+                      <ul class="precios" aria-label="Precios por peso">
+                        {p.precios.map((x) => (
+                          <li>
+                            <span class="peso">
+                              {gramos(x.peso)}
+                              {x.hay > 1 && <b>×{x.hay}</b>}
+                            </span>
+                            <strong>{pesos(x.precio)}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                    )
+                  ) : (
+                    <p class="sin-piezas">Sin piezas. Entran al registrar un lote.</p>
+                  )}
+
+                  <p class="pie">
+                    {p.precioFijo === null && <span>{pesos(p.precio_gramo_cop)}/g</span>}
+                    <span>{gramos(p.gramos)}</span>
+                    <span>costo {pesos(p.costo_cop)}</span>
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    ))
+}
+
+{
+  vista === 'tabla' && (
+    <div class="tabla">
+      <table>
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Producto</th>
+            <th class="num">Precio por pieza</th>
+            <th>Categoría</th>
+            <th class="num">Disponibles</th>
+            <th class="num">Gramos</th>
+            <th class="num">Costo</th>
+            <th class="num">Valor de venta hoy</th>
+          </tr>
+        </thead>
+        <tbody>
+          {productos.map((p) => (
+            <tr>
+              <td>
+                <code>{p.codigo}</code>
+              </td>
+              <td>
+                <a href={enlace(p.id)}>{p.nombre}</a>
+                {!p.activo && (
+                  <>
+                    {' '}
+                    <span class="etiqueta">Inactivo</span>
+                  </>
+                )}
+              </td>
+              <td class="num precios-tabla">
+                {p.precios.map((x) => (
+                  <span>
+                    {gramos(x.peso)} · <strong>{pesos(x.precio)}</strong>
+                    {x.hay > 1 && <small> ×{x.hay}</small>}
+                  </span>
+                ))}
+                <small class="ayuda">{p.precioFijo !== null ? 'Precio fijo por unidad' : `${pesos(p.precio_gramo_cop)} por gramo`}</small>
+              </td>
+              <td>{p.categoria}</td>
+              <td class="num">
+                {p.disponibles}
+                {p.bajo_minimo && (
+                  <>
+                    {' '}
+                    <span class="etiqueta alerta">Mín. {p.stock_minimo}</span>
+                  </>
+                )}
+              </td>
+              <td class="num">{gramos(p.gramos)}</td>
+              <td class="num">{pesos(p.costo_cop)}</td>
+              <td class="num">{pesos(p.valor_cop)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="4">Total</th>
+            <th class="num">{total.piezas}</th>
+            <th class="num">{gramos(total.gramos)}</th>
+            <th class="num">{pesos(total.costo)}</th>
+            <th class="num">{pesos(total.valor)}</th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+
+<style>
+  /* ----- Cifras del inventario ----- */
+  .cifras {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 1rem;
+  }
+
+  @media (min-width: 52rem) {
+    .cifras {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .cifra {
+    display: grid;
+    gap: 0.1rem;
+    align-content: start;
+    min-width: 0;
+    padding: 0.9rem 1rem;
+    color: inherit;
+    text-decoration: none;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+    box-shadow: var(--panel-sombra);
+  }
+
+  .cifra span,
+  .cifra small {
+    font-size: 0.78rem;
+    color: var(--panel-suave);
+  }
+
+  .cifra strong {
+    overflow: hidden;
+    font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cifra.destacada {
+    color: #fff;
+    background: linear-gradient(135deg, #1b1414, #3d0710);
+    border-color: transparent;
+  }
+
+  .cifra.destacada span,
+  .cifra.destacada small {
+    color: rgb(255 255 255 / 0.7);
+  }
+
+  .cifra.destacada strong {
+    color: #f3d692;
+  }
+
+  .cifra.alerta {
+    background: var(--panel-rojo-suave);
+    border-color: #f3cdd2;
+  }
+
+  .cifra.alerta strong {
+    color: var(--rojo);
+  }
+
+  /* ----- Saltos por categoría y cambio de vista ----- */
+  .barra-vista {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+  }
+
+  .saltos {
+    display: flex;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.15rem 0 0.35rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .saltos a {
+    flex: none;
+    padding: 0.35rem 0.8rem;
+    font-size: 0.88rem;
+    color: var(--texto);
+    text-decoration: none;
+    white-space: nowrap;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: 999px;
+  }
+
+  .saltos small {
+    margin-left: 0.2rem;
+    color: var(--panel-suave);
+  }
+
+  .cambiar-vista {
+    display: flex;
+    flex: none;
+    margin-left: auto;
+    padding: 0.2rem;
+    background: #ece7e3;
+    border-radius: 999px;
+  }
+
+  .cambiar-vista a {
+    padding: 0.3rem 0.8rem;
+    font-size: 0.85rem;
+    color: var(--panel-suave);
+    text-decoration: none;
+    border-radius: 999px;
+  }
+
+  .cambiar-vista a[aria-current] {
+    font-weight: 600;
+    color: var(--texto);
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  }
+
+  /* ----- Categorías y productos ----- */
+  .categoria {
+    scroll-margin-top: 7.5rem;
+  }
+
+  .categoria h2 {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    margin: 1.25rem 0 0.75rem;
+    font-size: 1.15rem;
+  }
+
+  .categoria h2 small {
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--panel-suave);
+  }
+
+  .productos {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* En celular, la foto a la izquierda; desde 40 rem, arriba. */
+  .producto {
+    position: relative;
+    display: grid;
+    grid-template-columns: 5.75rem minmax(0, 1fr);
+    overflow: hidden;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+    box-shadow: var(--panel-sombra);
+  }
+
+  @media (min-width: 40rem) {
+    .producto {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+    }
+  }
+
+  .foto {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 100%;
+    background: radial-gradient(circle at 50% 40%, #fbf6ee, #efe6da);
+  }
+
+  @media (min-width: 40rem) {
+    .foto {
+      aspect-ratio: 16 / 10;
+    }
+  }
+
+  .foto img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .foto svg {
+    width: 2rem;
+    fill: none;
+    stroke: #c9a24f;
+    stroke-width: 1.5;
+  }
+
+  /* Cuántas hay, sobre la foto. */
+  .existencias {
+    position: absolute;
+    top: 0.45rem;
+    left: 0.45rem;
+    min-width: 1.75rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    color: #fff;
+    background: rgb(20 14 12 / 0.78);
+    border-radius: 999px;
+    backdrop-filter: blur(4px);
+  }
+
+  .existencias.baja {
+    background: #b45309;
+  }
+
+  .existencias.cero {
+    background: var(--rojo);
+  }
+
+  .info {
+    display: grid;
+    gap: 0.7rem;
+    align-content: start;
+    min-width: 0;
+    padding: 0.85rem 0.9rem 0.8rem;
+  }
+
+  .titulo {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+  }
+
+  .titulo code {
+    justify-self: start;
+    font-size: 0.75rem;
+  }
+
+  .nombre {
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--texto);
+    text-decoration: none;
+  }
+
+  /* Toda la tarjeta abre el producto. */
+  .nombre::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .marcas:empty {
+    display: none;
+  }
+
+  .marcas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.2rem;
+  }
+
+  /* Lista de precios: cada peso con su precio, en fichas fáciles de leer. */
+  .precios {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .precios li {
+    display: grid;
+    gap: 0.05rem;
+    padding: 0.35rem 0.6rem;
+    background: #fbf7ef;
+    border: 1px solid #eadcc0;
+    border-radius: var(--panel-radio-chico);
+  }
+
+  .peso {
+    display: flex;
+    gap: 0.3rem;
+    align-items: baseline;
+    font-size: 0.75rem;
+    color: var(--panel-suave);
+  }
+
+  .peso b {
+    font-weight: 600;
+    color: #8a6a1f;
+  }
+
+  .precios strong,
+  .precio-fijo strong {
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--texto);
+  }
+
+  .precio-fijo {
+    display: grid;
+    justify-items: start;
+    gap: 0.1rem;
+  }
+
+  .precio-fijo strong {
+    padding: 0.3rem 0.65rem;
+    font-size: 1.2rem;
+    background: #fbf7ef;
+    border: 1px solid #eadcc0;
+    border-radius: var(--panel-radio-chico);
+  }
+
+  .precio-fijo span {
+    font-size: 0.78rem;
+    color: var(--panel-suave);
+  }
+
+  .sin-piezas {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--panel-suave);
+  }
+
+  .pie {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    padding-top: 0.55rem;
+    font-size: 0.75rem;
+    color: var(--panel-suave);
+    border-top: 1px solid var(--panel-linea);
+  }
+
+  .agotado .foto img,
+  .inactivo .foto img {
+    filter: grayscale(1);
+    opacity: 0.55;
+  }
+
+  @media (hover: hover) {
+    .producto {
+      transition: border-color 160ms var(--panel-ease), box-shadow 160ms var(--panel-ease);
+    }
+
+    .producto:hover {
+      border-color: var(--panel-linea-fuerte);
+      box-shadow: 0 2px 4px rgb(20 10 5 / 0.05), 0 10px 28px rgb(20 10 5 / 0.08);
+    }
+  }
+
+  /* ----- Tabla ----- */
+  .precios-tabla span,
+  .precios-tabla > small {
+    display: block;
+    white-space: nowrap;
+  }
+
+  .precios-tabla span + span {
+    margin-top: 0.15rem;
+  }
+</style>

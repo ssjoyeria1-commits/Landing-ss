@@ -2,7 +2,8 @@
 // SOLO DESARROLLO: el formulario de Registrar venta con inventario y aliados de ejemplo, sin sesión
 // ni base de datos. Al guardar no registra nada: muestra el JSON que se enviaría a la base.
 // ?aliado=a1 lo abre en modo aliado con Laura elegida; ?cliente=+52155… lo abre con ese WhatsApp escrito (como
-// al llegar desde la ficha de un cliente; la búsqueda del cliente necesita sesión). En producción responde 404.
+// al llegar desde la ficha de un cliente). La búsqueda del cliente usa /pruebas/api-cliente: un número que termina
+// en 0 es un cliente existente. En producción responde 404.
 import Admin from '../../layouts/Admin.astro';
 import FormularioVenta from '../../components/admin/FormularioVenta.astro';
 import { hoyBogota } from '../../lib/formato';
@@ -70,6 +71,7 @@ const clienteInicial = partes ? { pais: partes.pais, numero: partes.nacional } :
     hoy={hoyBogota()}
     aliadoInicial={aliadoInicial}
     clienteInicial={clienteInicial}
+    urlCliente="/pruebas/api-cliente"
     tipoInicial={aliadoInicial ? 'aliado' : 'cliente'}
   />
 </Admin>

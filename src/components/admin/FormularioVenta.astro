@@ -14,21 +14,23 @@ interface Props {
   tipoInicial: 'cliente' | 'aliado';
   /** Cliente ya elegido (desde su ficha): país y número nacional de su WhatsApp. */
   clienteInicial?: { pais: string; numero: string } | null;
+  /** Dónde se busca el cliente por WhatsApp (en /pruebas/venta, una respuesta de ejemplo). */
+  urlCliente?: string;
 }
 
-const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoInicial, clienteInicial = null } = Astro.props;
+const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoInicial, clienteInicial = null, urlCliente = '/admin/api/cliente' } = Astro.props;
 ---
 
-<form method="post" id="venta" novalidate>
+<form method="post" id="venta" novalidate data-url-cliente={urlCliente}>
   <p class="aviso error" id="error" hidden={!error}>{error}</p>
 
-<fieldset class="tipo-venta">
+  <fieldset class="tipo-venta">
     <legend>¿A quién le vendes?</legend>
     <label><input type="radio" name="tipo" value="cliente" checked={tipoInicial === 'cliente'} /> A un cliente</label>
     <label><input type="radio" name="tipo" value="aliado" checked={tipoInicial === 'aliado'} /> A un aliado</label>
   </fieldset>
 
-<section class="tarjeta" id="seccion-aliado" hidden={tipoInicial !== 'aliado'}>
+  <section class="tarjeta" id="seccion-aliado" hidden={tipoInicial !== 'aliado'}>
     <h2 style="margin-top: 0">Aliado</h2>
     {
       aliados.length === 0 ? (
@@ -36,7 +38,7 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
           No hay aliados activos. Créalos en <a href="/admin/aliados">Aliados</a>.
         </p>
       ) : (
-        <div class="campo" style="max-width: 22rem">
+        <div class="campo" style="max-width: 22rem; margin-bottom: 0">
           <label for="aliado_id">Aliado</label>
           <select id="aliado_id" name="aliado_id">
             <option value="">Elige…</option>
@@ -49,19 +51,15 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
         </div>
       )
     }
-    <p class="ayuda">
-      A precio de aliado, sin chip y sin Círculo. Queda pendiente de pago hasta que la marques pagada en su ficha. Busca cada
-      pieza y escribe cuántas lleva: el sistema toma las del lote más antiguo.
-    </p>
-    <div id="lineas"></div>
-    <button type="button" class="enlace" id="agregar-linea">+ Agregar otra pieza</button>
+    <p class="ayuda">A precio de aliado, sin chip y sin Círculo. Queda pendiente de pago hasta que la marques pagada en su ficha.</p>
   </section>
 
-<section class="tarjeta" id="seccion-cliente" hidden={tipoInicial !== 'cliente'}>
+  <!-- Cliente: primero solo el WhatsApp; los demás datos aparecen solo si es un cliente nuevo. -->
+  <section class="tarjeta" id="seccion-cliente" hidden={tipoInicial !== 'cliente'}>
     <h2 style="margin-top: 0">Cliente</h2>
-    <div class="fila">
+    <div class="fila whatsapp-cliente">
       <div class="campo">
-        <label for="pais">País del WhatsApp</label>
+        <label for="pais">País</label>
         <select id="pais" name="pais">
           {paises.map((p) => <option value={p.codigo} selected={p.codigo === clienteInicial?.pais}>{p.nombre}</option>)}
         </select>
@@ -71,9 +69,9 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
         <input id="whatsapp" name="whatsapp" type="tel" inputmode="tel" autocomplete="off" required placeholder="300 123 4567" value={clienteInicial?.numero} />
       </div>
     </div>
-    <p class="ayuda" id="estado-cliente">Escribe el número para saber si el cliente ya existe.</p>
+    <p class="estado-cliente" id="estado-cliente" data-estado="vacio">Escribe el número para saber si el cliente ya existe.</p>
 
-  <fieldset id="cliente-nuevo" style="border: 0; padding: 0; margin: 1rem 0 0">
+    <fieldset id="cliente-nuevo" hidden>
       <div class="fila">
         <div class="campo">
           <label for="nombre">Primer nombre</label>
@@ -93,32 +91,22 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
           <input id="autorizo_datos_fecha" name="autorizo_datos_fecha" type="date" value={hoy} max={hoy} />
         </div>
       </div>
-      <div class="campo" style="max-width: 20rem">
+      <div class="campo" style="max-width: 20rem; margin-bottom: 0">
         <label for="codigo_referido_de">Código de quien lo refirió (opcional)</label>
         <input id="codigo_referido_de" name="codigo_referido_de" autocomplete="off" placeholder="MARIA-4821" style="text-transform: uppercase" />
-        <p class="ayuda">Solo para clientes nuevos. No se puede cambiar después.</p>
+        <p class="ayuda">No se puede cambiar después.</p>
       </div>
     </fieldset>
   </section>
 
-<section class="tarjeta">
+  <!-- Venta: fecha y medio de pago; luego las piezas (chips o, a un aliado, sus filas) y abajo el resumen con el total. -->
+  <section class="tarjeta">
     <h2 style="margin-top: 0">Venta</h2>
     <div class="fila">
-      <div class="campo">
-        <label for="descuento">Descuento (COP, opcional)</label>
-        <input id="descuento" name="descuento" inputmode="numeric" autocomplete="off" placeholder="0" />
-      </div>
       <div class="campo">
         <label for="fecha">Fecha</label>
         <input id="fecha" name="fecha" type="date" value={hoy} max={hoy} />
       </div>
-      <div class="campo" id="campo-empaques">
-        <label for="empaques">Cajas (empaques)</label>
-        <input id="empaques" name="empaques" type="number" inputmode="numeric" min="0" max="50" step="1" value="1" />
-        <p class="ayuda">Cajas físicas que lleva la venta, aparte de los chips: 0 si no lleva caja; 1 si un regalo y una pieza propia van juntos. De aquí sale el costo de empaque.</p>
-      </div>
-    </div>
-    <div class="fila">
       <div class="campo">
         <label for="medio_pago_id">Medio de pago</label>
         <select id="medio_pago_id" name="medio_pago_id">
@@ -133,36 +121,54 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
           }
         </select>
       </div>
-      <div class="campo">
-        <label for="domicilio_cobrado">Domicilio cobrado al cliente</label>
-        <input id="domicilio_cobrado" name="domicilio_cobrado" inputmode="numeric" autocomplete="off" placeholder="0" />
+    </div>
+
+    <div id="seccion-cajas" hidden={tipoInicial !== 'cliente'}>
+      <div id="cajas"></div>
+      <button type="button" class="secundario" id="agregar-caja">+ Agregar otro chip</button>
+    </div>
+
+    <div id="piezas-aliado" hidden={tipoInicial !== 'aliado'}>
+      <h3 class="subtitulo">Piezas</h3>
+      <p class="ayuda" style="margin: 0">Busca cada pieza y escribe cuántas lleva: el sistema toma las del lote más antiguo.</p>
+      <div id="lineas"></div>
+      <button type="button" class="secundario" id="agregar-linea">+ Agregar otra pieza</button>
+    </div>
+
+    <div class="resumen">
+      <div class="ajustes">
+        <div class="campo">
+          <label for="descuento">Descuento</label>
+          <input id="descuento" name="descuento" inputmode="numeric" autocomplete="off" placeholder="0" />
+        </div>
+        <div class="campo" id="campo-empaques">
+          <label for="empaques">Cajas (empaques)</label>
+          <input id="empaques" name="empaques" type="number" inputmode="numeric" min="0" max="50" step="1" value="1" />
+        </div>
+        <div class="campo">
+          <label for="domicilio_cobrado">Domicilio cobrado</label>
+          <input id="domicilio_cobrado" name="domicilio_cobrado" inputmode="numeric" autocomplete="off" placeholder="0" />
+        </div>
+        <div class="campo">
+          <label for="domicilio_pagado">Pagado al mensajero</label>
+          <input id="domicilio_pagado" name="domicilio_pagado" inputmode="numeric" autocomplete="off" placeholder="0" />
+        </div>
       </div>
-      <div class="campo">
-        <label for="domicilio_pagado">Pagado al mensajero</label>
-        <input id="domicilio_pagado" name="domicilio_pagado" inputmode="numeric" autocomplete="off" placeholder="0" />
+      <p class="ayuda nota-ajustes">
+        Valores en pesos.
+        <span id="ayuda-empaques">Cajas: las físicas que lleva la venta (0 si no lleva; 1 si un regalo y una pieza propia van juntos).</span>
+        El empaque, el mensajero y la comisión del medio de pago se restan en la utilidad.
+      </p>
+      <dl id="totales" aria-live="polite"><div class="vacio">Agrega las piezas para ver el total.</div></dl>
+      <div class="campo nota">
+        <label for="nota">Nota interna (opcional)</label>
+        <textarea id="nota" name="nota" rows="2"></textarea>
       </div>
     </div>
-    <div class="campo">
-      <label for="nota">Nota interna (opcional)</label>
-      <textarea id="nota" name="nota" rows="2"></textarea>
-    </div>
-  </section>
-
-<div id="seccion-cajas" hidden={tipoInicial !== 'cliente'}>
-    <div id="cajas"></div>
-    <p><button type="button" class="secundario" id="agregar-caja">+ Agregar otro chip</button></p>
-  </div>
-
-<section class="tarjeta" aria-live="polite">
-    <p style="margin: 0" id="totales">Agrega las piezas para ver el total.</p>
-    <p class="ayuda">
-      El total de la venta es la suma de los precios de las piezas menos el descuento; el domicilio cobrado se suma a lo que
-      paga el cliente. El empaque (según las cajas), el mensajero y la comisión del medio de pago se restan en la utilidad.
-    </p>
   </section>
   <script type="application/json" id="inventario" set:html={JSON.stringify(unidades)} />
 
-<p><button type="submit" id="guardar">{tipoInicial === 'aliado' ? 'Guardar venta al aliado' : 'Guardar venta y generar códigos'}</button></p>
+  <p><button type="submit" id="guardar">{tipoInicial === 'aliado' ? 'Guardar venta al aliado' : 'Guardar venta y generar códigos'}</button></p>
 </form>
 
 <template id="tpl-linea">
@@ -201,9 +207,9 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
 </template>
 
 <template id="tpl-caja">
-  <section class="tarjeta caja">
+  <section class="caja">
     <div class="acciones" style="justify-content: space-between">
-      <h2 style="margin: 0" class="titulo-caja">Chip</h2>
+      <h3 class="titulo-caja">Chip</h3>
       <button type="button" class="enlace quitar-caja">Quitar chip</button>
     </div>
     <p class="ayuda" style="margin: 0.35rem 0 0">Cada chip es una página (sticker o QR): las piezas propias o las de un regalo.</p>
@@ -277,6 +283,156 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
   </div>
 </template>
 <style>
+  /* Estado de la búsqueda del cliente: texto suave mientras se escribe; nuevo o existente en una franja. */
+  .estado-cliente {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--panel-suave);
+  }
+
+  .estado-cliente[data-estado='existente'],
+  .estado-cliente[data-estado='nuevo'] {
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--panel-radio-chico);
+    color: var(--texto);
+  }
+
+  .estado-cliente[data-estado='existente'] {
+    background: #eef6ef;
+    border: 1px solid #cfe5d2;
+  }
+
+  .estado-cliente[data-estado='nuevo'] {
+    background: var(--panel-rojo-suave);
+    border: 1px solid #f3cdd2;
+  }
+
+  #cliente-nuevo {
+    margin: 1rem 0 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .whatsapp-cliente {
+    grid-template-columns: minmax(7rem, 0.8fr) minmax(10rem, 1.4fr);
+  }
+
+  .subtitulo {
+    margin: 0.5rem 0 0.25rem;
+    font-size: 1rem;
+  }
+
+  /* Cada chip, dentro de la tarjeta de la venta: una caja clara, sin sombra. */
+  :global(.caja) {
+    margin: 0 0 0.85rem;
+    padding: 1rem;
+    background: #fbfaf9;
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio-chico);
+  }
+
+  :global(.titulo-caja) {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+
+  #agregar-caja,
+  #agregar-linea {
+    width: 100%;
+    border-style: dashed;
+  }
+
+  #agregar-linea {
+    margin-top: 0.85rem;
+  }
+
+  /* Resumen: descuento, cajas y domicilio en campos pequeños, y el total. */
+  .resumen {
+    margin-top: 1.25rem;
+    padding: 1rem;
+    background: var(--panel-fondo);
+    border-radius: var(--panel-radio-chico);
+  }
+
+  .ajustes {
+    display: grid;
+    gap: 0 0.65rem;
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  }
+
+  .ajustes .campo {
+    margin-bottom: 0.6rem;
+  }
+
+  .ajustes label {
+    margin-bottom: 0.2rem;
+    font-size: 0.78rem;
+    color: var(--panel-suave);
+  }
+
+  .resumen .ajustes input {
+    min-height: 2.4rem;
+    padding: 0.35rem 0.65rem;
+  }
+
+  .resumen .nota-ajustes {
+    margin: 0 0 0.85rem;
+    font-size: 0.78rem;
+  }
+
+  #totales {
+    margin: 0;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--panel-linea-fuerte);
+  }
+
+  #totales :global(div) {
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+    padding: 0.15rem 0;
+    font-size: 0.92rem;
+  }
+
+  #totales :global(dt) {
+    color: var(--panel-suave);
+  }
+
+  #totales :global(dd) {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  #totales :global(.fuerte) {
+    margin-top: 0.3rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--panel-linea);
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+
+  #totales :global(.fuerte dt) {
+    color: var(--texto);
+  }
+
+  #totales :global(.vacio) {
+    color: var(--panel-suave);
+  }
+
+  .resumen .nota {
+    margin: 0.85rem 0 0;
+  }
+
+  .resumen .nota label {
+    font-size: 0.78rem;
+    color: var(--panel-suave);
+  }
+
+  .resumen .nota textarea {
+    min-height: 3.5rem;
+  }
+
   .tipo-venta {
     display: flex;
     flex-wrap: wrap;
@@ -500,21 +656,33 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
         n += cantidad;
       }
     }
-    totales.textContent = textoTotales(n, subtotal);
+    pintarTotales(n, subtotal);
   }
 
-  /** "3 piezas · subtotal … · descuento … · total … · domicilio … · a cobrar …" */
+  /** Resumen en filas: subtotal, descuento, total de la venta y, con domicilio, lo que se le cobra al cliente. */
   const domicilio = document.querySelector<HTMLInputElement>('#domicilio_cobrado')!;
-  function textoTotales(n: number, subtotal: number, sufijo = '') {
-    if (!n) return 'Agrega las piezas para ver el total.';
+  function pintarTotales(n: number, subtotal: number, aliado = false) {
+    const fila = (dt: string, dd: string, fuerte = false) => {
+      const div = document.createElement('div');
+      if (fuerte) div.className = 'fuerte';
+      div.append(Object.assign(document.createElement('dt'), { textContent: dt }), Object.assign(document.createElement('dd'), { textContent: dd }));
+      return div;
+    };
+    if (!n) {
+      totales.replaceChildren(Object.assign(document.createElement('div'), { className: 'vacio', textContent: 'Agrega las piezas para ver el total.' }));
+      return;
+    }
     const d = monto(descuento.value);
     const total = Math.max(subtotal - d, 0);
     const envio = monto(domicilio.value);
-    const partes = [`${n} ${n === 1 ? 'pieza' : 'piezas'}`, `subtotal ${pesos.format(subtotal)}`];
-    if (d) partes.push(`descuento ${pesos.format(d)}`);
-    partes.push(`total ${pesos.format(total)}${sufijo}`);
-    if (envio) partes.push(`domicilio ${pesos.format(envio)}`, `a cobrar ${pesos.format(total + envio)}`);
-    return partes.join(' · ');
+    const filas = [fila(`Subtotal (${n} ${n === 1 ? 'pieza' : 'piezas'}${aliado ? ', precio de aliado' : ''})`, pesos.format(subtotal))];
+    if (d) filas.push(fila('Descuento', `− ${pesos.format(d)}`));
+    if (envio) {
+      filas.push(fila('Total de la venta', pesos.format(total)), fila('Domicilio', `+ ${pesos.format(envio)}`), fila('A cobrar', pesos.format(total + envio), true));
+    } else {
+      filas.push(fila('Total', pesos.format(total), true));
+    }
+    totales.replaceChildren(...filas);
   }
   domicilio.addEventListener('input', () => actualizarTotales());
   descuento.addEventListener('input', actualizarTotales);
@@ -650,7 +818,7 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
       subtotal += cantidad * precio;
       n += cantidad;
     }
-    totales.textContent = textoTotales(n, subtotal, ' (precio de aliado)');
+    pintarTotales(n, subtotal, true);
   }
 
   // Buscador de la pieza: se escribe parte del código, del nombre o de la categoría y se elige de la lista.
@@ -777,7 +945,9 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
     document.querySelector<HTMLElement>('#seccion-aliado')!.hidden = !aliado;
     document.querySelector<HTMLElement>('#seccion-cliente')!.hidden = aliado;
     document.querySelector<HTMLElement>('#seccion-cajas')!.hidden = aliado;
+    document.querySelector<HTMLElement>('#piezas-aliado')!.hidden = !aliado;
     document.querySelector<HTMLElement>('#campo-empaques')!.hidden = aliado;
+    document.querySelector<HTMLElement>('#ayuda-empaques')!.hidden = aliado;
     document.querySelector<HTMLButtonElement>('#guardar')!.textContent = aliado ? 'Guardar venta al aliado' : 'Guardar venta y generar códigos';
     if (!inicio) errorBox.hidden = true;
     actualizarTotales();
@@ -793,31 +963,41 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
   const nuevo = document.querySelector<HTMLFieldSetElement>('#cliente-nuevo')!;
   let consulta = 0;
 
+  /**
+   * Muestra el resultado de la búsqueda. Los datos del cliente (nombre, autorización, referido) solo aparecen si es
+   * nuevo, o si no se pudo buscar; con un cliente existente quedan ocultos y desactivados (no se envían).
+   */
+  function mostrarEstado(tipo: 'vacio' | 'existente' | 'nuevo' | 'error', texto: string) {
+    estado.dataset.estado = tipo;
+    estado.textContent = texto;
+    nuevo.hidden = tipo === 'vacio' || tipo === 'existente';
+    nuevo.disabled = tipo === 'existente';
+  }
+
   async function buscarCliente() {
     const id = ++consulta;
     const numero = whatsapp.value.trim();
-    nuevo.disabled = false;
     if (numero.replace(/\D/g, '').length < 7) {
-      estado.textContent = 'Escribe el número para saber si el cliente ya existe.';
+      mostrarEstado('vacio', 'Escribe el número para saber si el cliente ya existe.');
       return;
     }
     let datos;
     try {
-      const r = await fetch(`/admin/api/cliente?pais=${pais.value}&numero=${encodeURIComponent(numero)}`);
+      const r = await fetch(`${form.dataset.urlCliente}?pais=${pais.value}&numero=${encodeURIComponent(numero)}`);
       datos = await r.json();
     } catch {
-      if (id === consulta) estado.textContent = 'No se pudo buscar el cliente. Revisa la conexión o vuelve a escribir el número.';
+      if (id === consulta) mostrarEstado('error', 'No se pudo buscar el cliente. Si es nuevo, completa sus datos; si ya existe, déjalos vacíos.');
       return;
     }
     if (id !== consulta) return;
     if (!datos.valido) {
-      estado.textContent = 'Número no válido para el país elegido.';
+      mostrarEstado('vacio', 'Número no válido para el país elegido.');
     } else if (datos.cliente) {
       const c = datos.cliente;
-      estado.textContent = `Cliente existente: ${c.nombre} ${c.apellido ?? ''} · ${c.codigo_referido} · ${Number(c.gramos).toLocaleString('es-CO', { maximumFractionDigits: 2 })} g en el Círculo.`;
-      nuevo.disabled = true;
+      const g = Number(c.gramos).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+      mostrarEstado('existente', `Ya es cliente: ${c.nombre} ${c.apellido ?? ''}`.trim() + ` · ${c.codigo_referido} · ${g} g en el Círculo`);
     } else {
-      estado.textContent = `Cliente nuevo (${datos.whatsapp}). Completa sus datos.`;
+      mostrarEstado('nuevo', `Cliente nuevo (${datos.whatsapp}). Completa sus datos.`);
     }
   }
 

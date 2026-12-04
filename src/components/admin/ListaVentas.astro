@@ -1,0 +1,475 @@
+---
+// Ventas en tarjetas (4 dic 2026): cifras arriba, ventas agrupadas por día ("Hoy", "Ayer", fecha) con su total, y en
+// cada tarjeta quién compró, sus chips, piezas, total y estado (anulada, apartado con saldo, pago pendiente de aliado).
+// Las casillas sirven para anular o reactivar varias de una vez (el formulario #masiva de la página).
+// La usan /admin/ventas y /pruebas/ventas.
+import { nombreCompleto } from '../../lib/clientes';
+import { fecha, pesos } from '../../lib/formato';
+
+export type FilaVenta = {
+  id: string;
+  fecha: string;
+  monto_cop: number;
+  descuento_cop: number;
+  domicilio_cobrado_cop: number;
+  anulada: boolean;
+  apartado_abierto: boolean;
+  abonos: { monto_cop: number }[];
+  nota: string | null;
+  pagada_aliado_at: string | null;
+  clientes: { nombre: string; apellido: string | null } | null;
+  aliados: { nombre: string } | null;
+  cajas: { referencia: string; es_regalo: boolean; piezas: { count: number }[] }[];
+};
+
+interface Props {
+  ventas: FilaVenta[];
+  hoy: string;
+  /** Dónde abre cada venta (en /pruebas, ninguna parte). */
+  enlace?: (id: string) => string;
+  /** Dirección del filtro de apartados. */
+  urlApartados: string;
+  /** Qué hace el botón con las marcadas (en la lista de anuladas, reactivar). */
+  accionMasiva: 'anular' | 'reactivar';
+}
+
+const { ventas, hoy, enlace = (id: string) => `/admin/ventas/${id}`, urlApartados, accionMasiva } = Astro.props;
+
+/** Lo que falta por pagar de un apartado abierto (piezas + domicilio − abonos). */
+const saldo = (v: FilaVenta) => Number(v.monto_cop) + Number(v.domicilio_cobrado_cop) - v.abonos.reduce((s, a) => s + Number(a.monto_cop), 0);
+const piezasDe = (v: FilaVenta) => v.cajas.reduce((s, c) => s + (c.piezas[0]?.count ?? 0), 0);
+
+const activas = ventas.filter((v) => !v.anulada);
+const cifras = {
+  ventas: activas.length,
+  total: activas.reduce((s, v) => s + Number(v.monto_cop), 0),
+  piezas: activas.reduce((s, v) => s + piezasDe(v), 0),
+  apartados: activas.filter((v) => v.apartado_abierto),
+};
+const porCobrar = cifras.apartados.reduce((s, v) => s + saldo(v), 0);
+
+// Día anterior a hoy, 'AAAA-MM-DD'.
+const ayer = new Date(`${hoy}T00:00:00Z`);
+ayer.setUTCDate(ayer.getUTCDate() - 1);
+const ayerTexto = ayer.toISOString().slice(0, 10);
+const nombreDia = (d: string) => (d === hoy ? 'Hoy' : d === ayerTexto ? 'Ayer' : fecha(d));
+
+// Agrupadas por día, en el orden en que llegan (las más recientes primero).
+const dias: { dia: string; ventas: FilaVenta[] }[] = [];
+for (const v of ventas) {
+  const d = v.fecha.slice(0, 10);
+  if (dias.at(-1)?.dia === d) dias.at(-1)!.ventas.push(v);
+  else dias.push({ dia: d, ventas: [v] });
+}
+---
+
+<form method="post" id="masiva">
+<section class="cifras" aria-label="Resumen de las ventas de la lista">
+  <div class="cifra">
+    <span>Ventas</span>
+    <strong>{cifras.ventas}</strong>
+    <small>{ventas.length - cifras.ventas > 0 ? `${ventas.length - cifras.ventas} anuladas aparte` : 'vigentes en la lista'}</small>
+  </div>
+  <div class="cifra destacada">
+    <span>Total vendido</span>
+    <strong>{pesos(cifras.total)}</strong>
+    <small>sin domicilios</small>
+  </div>
+  <div class="cifra">
+    <span>Piezas</span>
+    <strong>{cifras.piezas.toLocaleString('es-CO')}</strong>
+    <small>en las ventas vigentes</small>
+  </div>
+  <a class:list={['cifra', { alerta: cifras.apartados.length > 0 }]} href={urlApartados}>
+    <span>Apartados por cobrar</span>
+    <strong>{pesos(porCobrar)}</strong>
+    <small>{cifras.apartados.length ? `${cifras.apartados.length} ${cifras.apartados.length === 1 ? 'apartado' : 'apartados'}` : 'Ninguno abierto'}</small>
+  </a>
+</section>
+
+{
+  dias.map(({ dia, ventas: delDia }) => {
+    const vigentes = delDia.filter((v) => !v.anulada);
+    return (
+      <section class="dia">
+        <h2>
+          <span>{nombreDia(dia)}</span>
+          <small>
+            {vigentes.length} {vigentes.length === 1 ? 'venta' : 'ventas'} · {pesos(vigentes.reduce((s, v) => s + Number(v.monto_cop), 0))}
+          </small>
+        </h2>
+        <ul class="ventas">
+          {delDia.map((v) => {
+            const quien = v.clientes ? nombreCompleto(v.clientes) : (v.aliados?.nombre ?? 'Sin nombre');
+            const piezas = piezasDe(v);
+            const chips = v.cajas.length;
+            return (
+              <li class:list={['venta', { anulada: v.anulada }]}>
+                <label class="marcar" aria-label={`Marcar la venta de ${quien} del ${fecha(v.fecha)}`}>
+                  <input type="checkbox" name="ids" value={v.id} />
+                </label>
+                <span class:list={['inicial', { aliado: !v.clientes }]} aria-hidden="true">
+                  {quien.charAt(0).toLocaleUpperCase('es')}
+                </span>
+                <div class="quien">
+                  <a class="nombre" href={enlace(v.id)}>
+                    {quien}
+                  </a>
+                  <small>
+                    {v.aliados ? 'Aliado · ' : ''}
+                    {v.clientes ? `${chips} ${chips === 1 ? 'chip' : 'chips'} · ` : ''}
+                    {piezas} {piezas === 1 ? 'pieza' : 'piezas'}
+                  </small>
+                  {v.clientes && (
+                    <span class="refs">
+                      {v.cajas.map((c) => (
+                        <code>
+                          {c.referencia}
+                          {c.es_regalo && <em> regalo</em>}
+                        </code>
+                      ))}
+                    </span>
+                  )}
+                </div>
+                <div class="valor">
+                  <strong>{pesos(v.monto_cop)}</strong>
+                  {v.descuento_cop > 0 && <small>desc. {pesos(v.descuento_cop)}</small>}
+                  {v.anulada ? (
+                    <span class="etiqueta alerta">Anulada</span>
+                  ) : v.apartado_abierto ? (
+                    <span class="etiqueta alerta">Apartado · debe {pesos(saldo(v))}</span>
+                  ) : v.aliados && !v.pagada_aliado_at ? (
+                    <span class="etiqueta alerta">Pago pendiente</span>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  })
+}
+
+
+<div class="barra-masiva">
+  <input type="hidden" name="accion" value={accionMasiva} />
+  <label class="check">
+    <input type="checkbox" id="todas" /> Marcar todas
+  </label>
+  <span class="ayuda" id="marcadas">Marca las ventas para {accionMasiva} varias a la vez.</span>
+  <button type="submit" class="secundario" id="boton-masivo" disabled>
+    {accionMasiva === 'anular' ? 'Anular' : 'Reactivar'} las marcadas
+  </button>
+</div>
+</form>
+
+<style>
+  /* ----- Cifras ----- */
+  .cifras {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 1rem;
+  }
+
+  @media (min-width: 52rem) {
+    .cifras {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .cifra {
+    display: grid;
+    gap: 0.1rem;
+    align-content: start;
+    min-width: 0;
+    padding: 0.9rem 1rem;
+    color: inherit;
+    text-decoration: none;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+    box-shadow: var(--panel-sombra);
+  }
+
+  .cifra span,
+  .cifra small {
+    font-size: 0.78rem;
+    color: var(--panel-suave);
+  }
+
+  .cifra strong {
+    overflow: hidden;
+    font-size: clamp(1.15rem, 4.5vw, 1.5rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cifra.destacada {
+    color: #fff;
+    background: linear-gradient(135deg, #1b1414, #3d0710);
+    border-color: transparent;
+  }
+
+  .cifra.destacada span,
+  .cifra.destacada small {
+    color: rgb(255 255 255 / 0.7);
+  }
+
+  .cifra.destacada strong {
+    color: #f3d692;
+  }
+
+  .cifra.alerta {
+    background: var(--panel-rojo-suave);
+    border-color: #f3cdd2;
+  }
+
+  .cifra.alerta strong {
+    color: var(--rojo);
+  }
+
+  /* ----- Días ----- */
+  .dia h2 {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.6rem;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 1.25rem 0 0.6rem;
+    font-size: 1.05rem;
+  }
+
+  .dia h2 small {
+    font-size: 0.85rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--panel-suave);
+  }
+
+  .ventas {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* ----- Cada venta ----- */
+  .venta {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 0.75rem;
+    align-items: center;
+    padding: 0.85rem 1rem 0.85rem 0.6rem;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+    box-shadow: var(--panel-sombra);
+  }
+
+  /* La casilla, con área cómoda para el dedo y encima del enlace que cubre la tarjeta. */
+  .marcar {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2.5rem;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .venta:has(.marcar input:checked) {
+    border-color: var(--rojo);
+    box-shadow: 0 0 0 1px var(--rojo), var(--panel-sombra);
+  }
+
+  .inicial {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    font-weight: 700;
+    color: var(--rojo);
+    background: var(--panel-rojo-suave);
+  }
+
+  .inicial.aliado {
+    color: #7a5a14;
+    background: #f6ecd6;
+  }
+
+  .quien {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+
+  .nombre {
+    overflow: hidden;
+    font-weight: 700;
+    color: var(--texto);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Toda la tarjeta abre la venta. */
+  .nombre::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .quien small {
+    font-size: 0.8rem;
+  }
+
+  .refs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.2rem;
+  }
+
+  .refs code {
+    font-size: 0.72rem;
+  }
+
+  .refs em {
+    font-style: normal;
+    color: var(--rojo);
+  }
+
+  .valor {
+    display: grid;
+    justify-items: end;
+    gap: 0.15rem;
+    text-align: right;
+  }
+
+  .valor strong {
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .valor small {
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .valor .etiqueta {
+    white-space: nowrap;
+  }
+
+  /* En celular, el estado pasa debajo, a todo el ancho, para no apretar el nombre. */
+  @media (max-width: 30rem) {
+    .venta {
+      grid-template-columns: auto auto minmax(0, 1fr);
+    }
+
+    .valor {
+      display: flex;
+      flex-wrap: wrap;
+      grid-column: 3;
+      gap: 0.2rem 0.5rem;
+      align-items: baseline;
+      text-align: left;
+    }
+  }
+
+  .anulada {
+    opacity: 0.6;
+  }
+
+  .anulada .valor strong {
+    text-decoration: line-through;
+  }
+
+  @media (hover: hover) {
+    .venta {
+      transition: border-color 160ms var(--panel-ease), box-shadow 160ms var(--panel-ease);
+    }
+
+    .venta:hover {
+      border-color: var(--panel-linea-fuerte);
+      box-shadow: 0 2px 4px rgb(20 10 5 / 0.05), 0 10px 28px rgb(20 10 5 / 0.08);
+    }
+  }
+</style>
+
+<style>
+  /* Anular o reactivar varias: al final de la lista; con alguna marcada, pegada abajo mientras se recorre. */
+  .barra-masiva {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.85rem;
+    align-items: center;
+    margin-top: 1rem;
+    padding: 0.6rem 0.75rem;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+  }
+
+  .barra-masiva.fija {
+    position: sticky;
+    bottom: 0.75rem;
+    background: rgb(255 255 255 / 0.94);
+    border-color: var(--rojo);
+    box-shadow: 0 8px 28px rgb(20 10 5 / 0.14);
+    backdrop-filter: blur(8px);
+  }
+
+  .barra-masiva .check {
+    margin: 0;
+    font-weight: 400;
+  }
+
+  .barra-masiva .ayuda {
+    flex: 1;
+    margin: 0;
+  }
+</style>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('#masiva');
+  if (form) {
+    const todas = form.querySelector<HTMLInputElement>('#todas')!;
+    const boton = form.querySelector<HTMLButtonElement>('#boton-masivo')!;
+    const texto = form.querySelector<HTMLElement>('#marcadas')!;
+    const casillas = [...form.querySelectorAll<HTMLInputElement>('input[name="ids"]')];
+    const accion = form.querySelector<HTMLInputElement>('input[name="accion"]')!.value;
+    const actualizar = () => {
+      const n = casillas.filter((c) => c.checked).length;
+      boton.disabled = n === 0;
+      boton.closest('.barra-masiva')!.classList.toggle('fija', n > 0);
+      texto.textContent = n ? `${n} ${n === 1 ? 'marcada' : 'marcadas'}` : `Marca las ventas para ${accion} varias a la vez.`;
+      todas.checked = n === casillas.length;
+      todas.indeterminate = n > 0 && n < casillas.length;
+    };
+    todas.addEventListener('change', () => {
+      for (const c of casillas) c.checked = todas.checked;
+      actualizar();
+    });
+    form.addEventListener('change', actualizar);
+    form.addEventListener('submit', (e) => {
+      const n = casillas.filter((c) => c.checked).length;
+      const mensaje =
+        accion === 'anular'
+          ? `¿Anular ${n} ${n === 1 ? 'venta' : 'ventas'}? Dejan de contar en el Círculo, sus chips muestran la página neutra y sus piezas vuelven al inventario.`
+          : `¿Reactivar ${n} ${n === 1 ? 'venta' : 'ventas'}?`;
+      if (!confirm(mensaje)) e.preventDefault();
+    });
+  }
+</script>

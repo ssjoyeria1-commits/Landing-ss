@@ -1,0 +1,78 @@
+---
+// SOLO DESARROLLO: la lista de ventas en tarjetas con datos de ejemplo, sin sesión ni base de datos: de hoy, de ayer y
+// más viejas, regalo, varios chips, descuento, apartado con saldo, aliado con pago pendiente, anulada y nombre largo.
+// En producción responde 404.
+import Admin from '../../layouts/Admin.astro';
+import FiltrosVentas from '../../components/admin/FiltrosVentas.astro';
+import ListaVentas, { type FilaVenta } from '../../components/admin/ListaVentas.astro';
+import { hoyBogota } from '../../lib/formato';
+
+if (import.meta.env.PROD) return new Response(null, { status: 404 });
+
+const hoy = hoyBogota();
+const haceDias = (n: number) => {
+  const d = new Date(`${hoy}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+
+let n = 0;
+const venta = (dias: number, cliente: string | null, monto: number, extra: Partial<FilaVenta> = {}): FilaVenta => {
+  const [nombre, ...resto] = (cliente ?? '').split(' ');
+  return {
+    id: `v${++n}`,
+    fecha: haceDias(dias),
+    monto_cop: monto,
+    descuento_cop: 0,
+    domicilio_cobrado_cop: 0,
+    anulada: false,
+    apartado_abierto: false,
+    abonos: [],
+    nota: null,
+    pagada_aliado_at: null,
+    clientes: cliente ? { nombre, apellido: resto.join(' ') || null } : null,
+    aliados: null,
+    cajas: [{ referencia: `SS-${['4GKKS', '8QW2P', 'H7M3D', 'Z2X9R', 'B5N4T', 'K8P2W', 'Q3R7V'][n % 7]}`, es_regalo: false, piezas: [{ count: 1 }] }],
+    ...extra,
+  };
+};
+
+const estado = Astro.url.searchParams.get('estado') ?? 'activas';
+const todas: FilaVenta[] = [
+  venta(0, 'María José Restrepo', 2450000, {
+    descuento_cop: 50000,
+    cajas: [
+      { referencia: 'SS-4GKKS', es_regalo: false, piezas: [{ count: 2 }] },
+      { referencia: 'SS-8QW2P', es_regalo: true, piezas: [{ count: 1 }] },
+    ],
+  }),
+  venta(0, 'Juan Pérez', 1680000, { apartado_abierto: true, abonos: [{ monto_cop: 500000 }] }),
+  venta(1, null, 980000, { aliados: { nombre: 'Laura Restrepo' }, cajas: [{ referencia: 'SS-AAAAA', es_regalo: false, piezas: [{ count: 12 }] }] }),
+  venta(1, 'Bartolomé Alejandro De La Torre Santamaría', 12450000, {
+    cajas: [
+      { referencia: 'SS-H7M3D', es_regalo: false, piezas: [{ count: 25 }] },
+      { referencia: 'SS-Z2X9R', es_regalo: true, piezas: [{ count: 1 }] },
+      { referencia: 'SS-B5N4T', es_regalo: true, piezas: [{ count: 1 }] },
+    ],
+  }),
+  venta(4, 'Ana Lucía', 860000, { anulada: true }),
+  venta(9, 'Sofía Gómez', 3210000),
+];
+const ventas = todas.filter((v) =>
+  estado === 'anuladas' ? v.anulada : estado === 'apartados' ? v.apartado_abierto && !v.anulada : estado === 'todas' ? true : !v.anulada,
+);
+---
+
+<Admin title="Ventas (prueba)">
+  <div class="acciones" style="margin-bottom: 1rem">
+    <a class="boton" href="/pruebas/venta">+ Registrar venta</a>
+  </div>
+  <FiltrosVentas q="" desde="" hasta="" {estado} {hoy} />
+  <ListaVentas
+    {ventas}
+    {hoy}
+    accionMasiva={estado === 'anuladas' ? 'reactivar' : 'anular'}
+    urlApartados="/pruebas/ventas?estado=apartados"
+    enlace={() => '#'}
+  />
+</Admin>

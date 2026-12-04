@@ -1,0 +1,153 @@
+---
+// Filtros de la lista de ventas (4 dic 2026): buscador, fechas y estado en botones (se aplica al tocarlo).
+// Lo usan /admin/ventas y /pruebas/ventas.
+interface Props {
+  q: string;
+  desde: string;
+  hasta: string;
+  estado: string;
+  hoy: string;
+}
+
+const { q, desde, hasta, estado, hoy } = Astro.props;
+---
+
+<form method="get" class="filtros" id="filtros-ventas" role="search">
+  <input name="q" type="search" value={q} placeholder="Cliente o referencia (SS-…)" aria-label="Buscar venta" class="buscar" />
+  <div class="fechas">
+    <label>Desde <input name="desde" type="date" value={desde} max={hoy} /></label>
+    <label>Hasta <input name="hasta" type="date" value={hasta} max={hoy} /></label>
+  </div>
+  <fieldset class="estados">
+    <legend class="visualmente-oculto">Estado</legend>
+    {
+      [
+        ['activas', 'Activas'],
+        ['apartados', 'Apartados'],
+        ['anuladas', 'Anuladas'],
+        ['todas', 'Todas'],
+      ].map(([valor, texto]) => (
+        <label>
+          <input type="radio" name="estado" value={valor} checked={estado === valor} />
+          {texto}
+        </label>
+      ))
+    }
+  </fieldset>
+  <button type="submit" class="secundario">Buscar</button>
+</form>
+
+<style>
+  /* En celular: buscador y Buscar arriba, fechas, y el estado a todo el ancho. */
+  .filtros {
+    display: grid;
+    gap: 0.65rem;
+    grid-template-areas: 'buscar boton' 'fechas fechas' 'estados estados';
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-bottom: 1rem;
+    padding: 0.75rem;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+    box-shadow: var(--panel-sombra);
+  }
+
+  .filtros .buscar {
+    grid-area: buscar;
+  }
+
+  .filtros button {
+    grid-area: boton;
+  }
+
+  .fechas {
+    display: grid;
+    grid-area: fechas;
+    gap: 0.5rem;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .fechas label {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--panel-suave);
+  }
+
+  /* Estado en una fila de botones; se aplica al tocarlo. */
+  .estados {
+    grid-area: estados;
+    display: flex;
+    gap: 0.2rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0.2rem;
+    overflow-x: auto;
+    background: #ece7e3;
+    border: 0;
+    border-radius: 999px;
+  }
+
+  .estados label {
+    flex: 1 0 auto;
+    margin: 0;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 400;
+    text-align: center;
+    color: var(--panel-suave);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .estados input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .estados label:has(input:checked) {
+    font-weight: 600;
+    color: var(--texto);
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  }
+
+  .estados label:has(input:focus-visible) {
+    outline: 2px solid var(--rojo);
+  }
+
+  @media (min-width: 52rem) {
+    .filtros {
+      grid-template-areas: 'buscar fechas boton' 'estados estados estados';
+      grid-template-columns: minmax(14rem, 1fr) minmax(20rem, auto) auto;
+      align-items: end;
+    }
+
+    .estados {
+      justify-self: start;
+    }
+
+    .estados label {
+      flex: none;
+    }
+  }
+
+  .visualmente-oculto {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+</style>
+
+<script>
+  // El estado se aplica al tocarlo.
+  document.querySelector<HTMLFormElement>('#filtros-ventas')?.addEventListener('change', (e) => {
+    const campo = e.target as HTMLInputElement;
+    if (campo.name === 'estado') (e.currentTarget as HTMLFormElement).requestSubmit();
+  });
+</script>

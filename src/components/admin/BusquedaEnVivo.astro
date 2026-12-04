@@ -1,0 +1,57 @@
+---
+// Búsqueda que se acota mientras se escribe (4 dic 2026): el formulario #buscar-clientes pide la misma página con la
+// búsqueda y cambia solo #resultados. La usan /admin (Clientes) y /pruebas/panel. Sin JavaScript, Buscar sigue funcionando.
+---
+
+<style>
+  :global(#resultados) {
+    transition: opacity 160ms ease;
+  }
+
+  :global(#resultados[aria-busy='true']) {
+    opacity: 0.55;
+  }
+
+  :global(.cuantos) {
+    margin: -0.25rem 0 0.75rem;
+  }
+</style>
+
+<script>
+  // Mientras se escribe, la lista se acota sola: pide la misma página con la búsqueda y cambia solo los resultados
+  // (la búsqueda es en la base, así encuentra a todos los clientes, no solo los que se ven). Sin JavaScript, el
+  // botón Buscar sigue funcionando.
+  const form = document.querySelector<HTMLFormElement>('#buscar-clientes')!;
+  const resultados = document.querySelector<HTMLElement>('#resultados')!;
+  let espera: number | undefined;
+  let consulta: AbortController | undefined;
+
+  async function buscar() {
+    const parametros = new URLSearchParams();
+    for (const [k, v] of new FormData(form)) if (String(v).trim()) parametros.set(k, String(v).trim());
+    const url = `${location.pathname}${parametros.size ? `?${parametros}` : ''}`;
+    consulta?.abort();
+    consulta = new AbortController();
+    resultados.setAttribute('aria-busy', 'true');
+    try {
+      const html = await (await fetch(url, { signal: consulta.signal })).text();
+      const nuevo = new DOMParser().parseFromString(html, 'text/html').querySelector('#resultados');
+      if (nuevo) resultados.innerHTML = nuevo.innerHTML;
+      history.replaceState(null, '', url);
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
+    }
+    resultados.removeAttribute('aria-busy');
+  }
+
+  form.addEventListener('input', (e) => {
+    clearTimeout(espera);
+    // Al marcar "Solo con premios pendientes", de una vez; al escribir, tras una pausa corta.
+    espera = window.setTimeout(buscar, (e.target as HTMLInputElement).type === 'checkbox' ? 0 : 250);
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearTimeout(espera);
+    buscar();
+  });
+</script>

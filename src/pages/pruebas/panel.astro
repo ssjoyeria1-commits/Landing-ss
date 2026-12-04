@@ -4,6 +4,7 @@
 // En producción responde 404.
 import Admin from '../../layouts/Admin.astro';
 import ListaClientes from '../../components/admin/ListaClientes.astro';
+import BusquedaEnVivo from '../../components/admin/BusquedaEnVivo.astro';
 import type { ClienteCirculo } from '../../lib/clientes';
 
 if (import.meta.env.PROD) return new Response(null, { status: 404 });
@@ -31,26 +32,44 @@ const cliente = (id: string, nombre: string, apellido: string | null, whatsapp: 
     premios_pendientes: pendientes,
   }) as ClienteCirculo;
 
-const clientes = [
+const todos = [
   cliente('c1', 'María José', 'Restrepo Villegas', '+573001234567', 'MARIA-4821', 7.35, [5]),
   cliente('c2', 'Juan', 'Pérez', '+573109876543', 'JUAN-1290', 2.1),
   cliente('c3', 'Ana Lucía', null, '+573205550000', 'ANA-7731', 15, []),
   cliente('c4', 'Bartolomé Alejandro', 'De la Torre Santamaría', '+14155550123', 'BARTOLOME-0042', 11.8, [10]),
 ];
+
+// Búsqueda como la de /admin (cada palabra en nombre, apellido, código o WhatsApp; sin importar tildes), en memoria.
+const q = (Astro.url.searchParams.get('q') ?? '').trim();
+const soloPendientes = Astro.url.searchParams.get('pendientes') === '1';
+const sinTilde = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const clientes = todos.filter(
+  (c) =>
+    (!soloPendientes || c.premios_pendientes.length > 0) &&
+    sinTilde(q)
+      .split(/\s+/)
+      .filter(Boolean)
+      .every((w) => sinTilde([c.nombre, c.apellido ?? '', c.codigo_referido, c.whatsapp].join(' ')).includes(w)),
+);
 ---
 
 <Admin title="Clientes">
-  <form method="get" class="acciones" style="margin-bottom: 1rem">
-    <input name="q" placeholder="Nombre, WhatsApp o código" style="max-width: 20rem" />
+  <form method="get" class="acciones" style="margin-bottom: 1rem" id="buscar-clientes" role="search">
+    <input name="q" type="search" value={q} autocomplete="off" aria-label="Buscar cliente" placeholder="Nombre, WhatsApp o código" style="max-width: 20rem" />
     <label class="check" style="font-weight: 400">
-      <input type="checkbox" name="pendientes" value="1" /> Solo con premios pendientes
+      <input type="checkbox" name="pendientes" value="1" checked={soloPendientes} /> Solo con premios pendientes
     </label>
     <button type="submit" class="secundario">Buscar</button>
   </form>
 
   <p class="aviso ok">Venta registrada. Ya puedes programar el chip.</p>
 
-  <ListaClientes {clientes} />
+  <div id="resultados" aria-live="polite">
+    {clientes.length === 0 && <p class="tarjeta">No hay clientes que coincidan.</p>}
+    {q && clientes.length > 0 && <p class="ayuda cuantos">{clientes.length} {clientes.length === 1 ? 'cliente coincide' : 'clientes coinciden'}</p>}
+    {clientes.length > 0 && <ListaClientes {clientes} />}
+  </div>
+  <BusquedaEnVivo />
 
   <h2>Ventas recientes</h2>
   <div class="tabla">

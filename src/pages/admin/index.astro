@@ -1,6 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import ListaClientes from '../../components/admin/ListaClientes.astro';
+import BusquedaEnVivo from '../../components/admin/BusquedaEnVivo.astro';
 import { limpiarBusqueda, type ClienteCirculo } from '../../lib/clientes';
 
 const q = limpiarBusqueda(Astro.url.searchParams.get('q') ?? '');
@@ -12,10 +13,18 @@ let consulta = Astro.locals.supabase
   .order('created_at', { ascending: false })
   .limit(200);
 
-if (q) {
-  const digitos = q.replace(/\D/g, '');
-  const filtros = [`nombre.ilike.*${q}*`, `apellido.ilike.*${q}*`, `codigo_referido.ilike.*${q}*`];
-  if (digitos.length >= 4) filtros.push(`whatsapp.like.*${digitos}*`);
+// Cada palabra debe aparecer en el nombre, el apellido, el código o el WhatsApp ("maria rest" encuentra a María
+// Restrepo). Sin importar tildes ni eñes: "maria" encuentra "María" (expresión regular sin mayúsculas, imatch).
+const SIN_TILDE: Record<string, string> = { a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' };
+const quitarTilde = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+for (const palabra of q.split(/\s+/).filter(Boolean)) {
+  // Solo letras, números y guiones (los demás signos tienen significado en la expresión).
+  const limpia = quitarTilde(palabra).replace(/[^a-z0-9-]/g, '');
+  const digitos = palabra.replace(/\D/g, '');
+  if (!limpia) continue;
+  const patron = [...limpia].map((c) => SIN_TILDE[c] ?? c).join('');
+  const filtros = [`nombre.imatch.${patron}`, `apellido.imatch.${patron}`, `codigo_referido.imatch.${patron}`];
+  if (digitos.length >= 3) filtros.push(`whatsapp.like.*${digitos}*`);
   consulta = consulta.or(filtros.join(','));
 }
 if (soloPendientes) consulta = consulta.neq('premios_pendientes', '{}');
@@ -25,24 +34,38 @@ const clientes = (data ?? []) as ClienteCirculo[];
 ---
 
 <Admin title="Clientes">
-  <form method="get" class="acciones" style="margin-bottom: 1rem">
-    <input name="q" value={q} placeholder="Nombre, WhatsApp o código" style="max-width: 20rem" />
+  <form method="get" class="acciones" style="margin-bottom: 1rem" id="buscar-clientes" role="search">
+    <input
+      name="q"
+      type="search"
+      value={q}
+      placeholder="Nombre, WhatsApp o código"
+      aria-label="Buscar cliente"
+      aria-controls="resultados"
+      autocomplete="off"
+      style="max-width: 20rem"
+    />
     <label class="check" style="font-weight: 400">
       <input type="checkbox" name="pendientes" value="1" checked={soloPendientes} /> Solo con premios pendientes
     </label>
     <button type="submit" class="secundario">Buscar</button>
   </form>
 
-  {error && <p class="aviso error">No se pudo cargar la lista: {error.message}</p>}
+  <div id="resultados" aria-live="polite">
+    {error && <p class="aviso error">No se pudo cargar la lista: {error.message}</p>}
 
-  {
-    !error && clientes.length === 0 && (
-      <p class="tarjeta">
-        {q || soloPendientes ? 'No hay clientes que coincidan.' : 'Todavía no hay clientes.'}{' '}
-        <a href="/admin/ventas/nueva">Registrar una venta</a>
-      </p>
-    )
-  }
+    {
+      !error && clientes.length === 0 && (
+        <p class="tarjeta">
+          {q || soloPendientes ? 'No hay clientes que coincidan.' : 'Todavía no hay clientes.'}{' '}
+          <a href="/admin/ventas/nueva">Registrar una venta</a>
+        </p>
+      )
+    }
 
-  {clientes.length > 0 && <ListaClientes {clientes} />}
+    {q && clientes.length > 0 && <p class="ayuda cuantos">{clientes.length} {clientes.length === 1 ? 'cliente coincide' : 'clientes coinciden'}</p>}
+    {clientes.length > 0 && <ListaClientes {clientes} />}
+  </div>
+  <BusquedaEnVivo />
 </Admin>
+

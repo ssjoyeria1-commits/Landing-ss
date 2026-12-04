@@ -28,17 +28,16 @@ export const MENSAJES = {
     `Hola, quiero reclamar la garantía de mi pieza. Referencia de la caja: ${referenciaCaja}`,
 
   /**
-   * Aviso al comprador desde el panel. Con premios pendientes por entregar: felicitaciones por el nivel y que pronto
-   * recibirá su premio. Si no: cómo va su contador.
+   * Aviso al comprador desde el panel. Con premios pendientes por entregar: felicitaciones por el último nivel alcanzado,
+   * solo su premio, y que pronto lo recibirá. Si no: cómo va su contador.
    */
   avisoComprador: (c: { nombre: string; gramos: number; proximoHito: number | null; codigoReferido: string; premiosPendientes: number[] }) => {
     if (c.premiosPendientes.length > 0) {
-      const nivel = numeroNivel(Math.max(...c.premiosPendientes));
-      const premios = [...c.premiosPendientes].sort((a, b) => a - b).map((h) => PREMIOS[h] ?? `el premio de los ${h} g`);
-      const varios = premios.length > 1;
+      // Solo el último nivel alcanzado y su premio (aunque haya otros sin entregar).
+      const hito = Math.max(...c.premiosPendientes);
       return (
-        `Hola ${c.nombre}, te escribimos de SS Joyería. ¡Felicitaciones! Alcanzaste el nivel ${nivel} del Círculo SS ` +
-        `y ganaste ${premios.join(' y ')}. Muy pronto recibirás ${varios ? 'tus premios' : 'tu premio'}. ¡Gracias por ser parte del Círculo!`
+        `Hola ${c.nombre}, te escribimos de SS Joyería. ¡Felicitaciones! Alcanzaste el nivel ${numeroNivel(hito)} del Círculo SS ` +
+        `y ganaste ${PREMIOS[hito] ?? `el premio de los ${hito} g`}. Muy pronto recibirás tu premio. ¡Gracias por ser parte del Círculo!`
       );
     }
     const estado = `Tu Círculo SS va en ${gramos(c.gramos)} de ${TOPE} g.`;

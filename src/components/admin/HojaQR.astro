@@ -94,7 +94,7 @@ const { cajas } = Astro.props;
 
   /* Al imprimir solo salen las fichas: sin encabezado, título ni botones del panel. */
   @media print {
-    :global(.admin header),
+    :global(.admin .lateral),
     :global(.admin h1),
     :global(.no-imprimir) {
       display: none !important;

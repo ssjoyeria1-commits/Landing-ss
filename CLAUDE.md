@@ -63,7 +63,10 @@ En cada comando de PowerShell, recargar el PATH primero (Node y Git se instalaro
   `/c/[codigo]/certificado` (`Certificado.astro`: tarjeta 18K con luz dorada y reclamo de garantía por
   WhatsApp; lee `pagina_caja(codigo, false)`, que **no** suma escaneo). La garantía ya no va en la página
   del chip: debajo del Círculo, "Ver términos de garantía" lleva a `/garantia`. `/garantia` y `/datos` leen `src/config/legal.ts`.
-  `src/pages/admin/` — panel.
+  `src/pages/admin/` — panel. Estilo moderno con tarjetas (3 dic 2026, `src/layouts/Admin.astro`): menú lateral con íconos y
+  grupos en computador (≥ 64 rem), barra de arriba con "Registrar venta" y secciones que se deslizan en celular; tarjetas
+  blancas sobre fondo cálido, tablas dentro de tarjetas. Clientes en tarjetas con barra del Círculo (`ListaClientes.astro`).
+  Estilo sin sesión: `/pruebas/panel` (en desarrollo las páginas de `/pruebas` con este layout muestran el menú).
 - `src/pages/micirculo.astro` — /micirculo (28 nov 2026): el cliente ve su Círculo con su WhatsApp y su código del Círculo
   (formulario POST, sin caché, `noindex`; cuerpo en `MiCirculo.astro`). Función `mi_circulo(whatsapp, codigo)` para anon
   (migración `20261128120000_mi_circulo.sql`): 5 intentos fallidos por número en una hora lo bloquean (`privado.intentos_circulo`,

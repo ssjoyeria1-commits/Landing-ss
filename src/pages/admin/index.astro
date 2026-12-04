@@ -1,7 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
-import { enlaceAviso, limpiarBusqueda, nombreCompleto, type ClienteCirculo } from '../../lib/clientes';
-import { formatoWhatsapp } from '../../lib/whatsapp';
+import ListaClientes from '../../components/admin/ListaClientes.astro';
+import { limpiarBusqueda, type ClienteCirculo } from '../../lib/clientes';
 
 const q = limpiarBusqueda(Astro.url.searchParams.get('q') ?? '');
 const soloPendientes = Astro.url.searchParams.get('pendientes') === '1';
@@ -22,7 +22,6 @@ if (soloPendientes) consulta = consulta.neq('premios_pendientes', '{}');
 
 const { data, error } = await consulta;
 const clientes = (data ?? []) as ClienteCirculo[];
-import { gramos } from '../../config/circulo';
 ---
 
 <Admin title="Clientes">
@@ -45,48 +44,5 @@ import { gramos } from '../../config/circulo';
     )
   }
 
-  {
-    clientes.length > 0 && (
-      <div class="tabla">
-        <table>
-          <thead>
-            <tr>
-              <th>Cliente</th>
-              <th>Código</th>
-              <th class="num">Gramos</th>
-              <th>Próximo premio</th>
-              <th>Premios</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {clientes.map((c) => (
-              <tr>
-                <td>
-                  <a href={`/admin/clientes/${c.id}`}>{nombreCompleto(c)}</a>
-                  <br />
-                  <small>{formatoWhatsapp(c.whatsapp)}</small>
-                </td>
-                <td>
-                  <code>{c.codigo_referido}</code>
-                </td>
-                <td class="num">{gramos(c.gramos)}</td>
-                <td>{c.proximo_hito ? `${c.proximo_hito} g` : 'Completo'}</td>
-                <td>
-                  {c.premios_pendientes.length > 0 && (
-                    <span class="etiqueta alerta">Pendiente: {c.premios_pendientes.map((h) => `${h} g`).join(', ')}</span>
-                  )}
-                </td>
-                <td>
-                  <a href={enlaceAviso(c)} target="_blank" rel="noopener">
-                    Avisar
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    )
-  }
+  {clientes.length > 0 && <ListaClientes {clientes} />}
 </Admin>

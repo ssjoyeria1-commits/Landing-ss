@@ -1,0 +1,120 @@
+---
+// SOLO DESARROLLO: el estilo del panel con datos de ejemplo, sin sesión ni base de datos: la lista de Clientes en
+// tarjetas, una barra de búsqueda, una tabla como la de Ventas, un formulario en tarjeta, avisos y etiquetas.
+// En producción responde 404.
+import Admin from '../../layouts/Admin.astro';
+import ListaClientes from '../../components/admin/ListaClientes.astro';
+import type { ClienteCirculo } from '../../lib/clientes';
+
+if (import.meta.env.PROD) return new Response(null, { status: 404 });
+
+const base = {
+  apellido: null,
+  referido_por: null,
+  referido_por_codigo: null,
+  autorizo_datos: true,
+  autorizo_datos_fecha: '2026-11-20',
+  created_at: '2026-11-20T15:00:00Z',
+  gramos_referidos: 0,
+};
+const cliente = (id: string, nombre: string, apellido: string | null, whatsapp: string, codigo: string, g: number, pendientes: number[] = []) =>
+  ({
+    ...base,
+    id,
+    nombre,
+    apellido,
+    whatsapp,
+    codigo_referido: codigo,
+    gramos_propios: g,
+    gramos: Math.min(15, g),
+    proximo_hito: g >= 15 ? null : g >= 10 ? 15 : g >= 5 ? 10 : 5,
+    premios_pendientes: pendientes,
+  }) as ClienteCirculo;
+
+const clientes = [
+  cliente('c1', 'María José', 'Restrepo Villegas', '+573001234567', 'MARIA-4821', 7.35, [5]),
+  cliente('c2', 'Juan', 'Pérez', '+573109876543', 'JUAN-1290', 2.1),
+  cliente('c3', 'Ana Lucía', null, '+573205550000', 'ANA-7731', 15, []),
+  cliente('c4', 'Bartolomé Alejandro', 'De la Torre Santamaría', '+14155550123', 'BARTOLOME-0042', 11.8, [10]),
+];
+---
+
+<Admin title="Clientes">
+  <form method="get" class="acciones" style="margin-bottom: 1rem">
+    <input name="q" placeholder="Nombre, WhatsApp o código" style="max-width: 20rem" />
+    <label class="check" style="font-weight: 400">
+      <input type="checkbox" name="pendientes" value="1" /> Solo con premios pendientes
+    </label>
+    <button type="submit" class="secundario">Buscar</button>
+  </form>
+
+  <p class="aviso ok">Venta registrada. Ya puedes programar el chip.</p>
+
+  <ListaClientes {clientes} />
+
+  <h2>Ventas recientes</h2>
+  <div class="tabla">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Cliente</th>
+          <th>Cajas</th>
+          <th class="num">Piezas</th>
+          <th class="num">Total</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><a href="#">2 dic 2026</a></td>
+          <td>María José Restrepo</td>
+          <td><code>SS-4GKKS</code></td>
+          <td class="num">3</td>
+          <td class="num">$ 2.450.000</td>
+          <td>Activa</td>
+        </tr>
+        <tr>
+          <td><a href="#">1 dic 2026</a></td>
+          <td>Laura <span class="etiqueta">Aliado</span> <span class="etiqueta alerta">Pago pendiente</span></td>
+          <td><code>SS-8QW2P</code></td>
+          <td class="num">12</td>
+          <td class="num">$ 980.000</td>
+          <td><span class="etiqueta alerta">Anulada</span></td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th colspan="4">Total de las activas (1)</th>
+          <th class="num">$ 2.450.000</th>
+          <th></th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  <h2>Formulario</h2>
+  <form class="tarjeta" onsubmit="return false">
+    <div class="fila">
+      <div class="campo">
+        <label for="n">Nombre</label>
+        <input id="n" value="María José" />
+      </div>
+      <div class="campo">
+        <label for="w">WhatsApp</label>
+        <input id="w" value="300 123 4567" />
+      </div>
+    </div>
+    <div class="campo">
+      <label for="m">Medio de pago</label>
+      <select id="m"><option>Transferencia</option></select>
+      <p class="ayuda">La comisión se copia al registrar.</p>
+    </div>
+    <label class="check"><input type="checkbox" checked /> Autorizó el tratamiento de datos</label>
+    <p class="aviso error" style="margin-top: 1rem">Revisa el WhatsApp.</p>
+    <div class="acciones">
+      <button type="submit">Guardar</button>
+      <button type="button" class="secundario">Cancelar</button>
+    </div>
+  </form>
+</Admin>

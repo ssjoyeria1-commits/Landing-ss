@@ -1,0 +1,202 @@
+---
+// Clientes del panel en tarjetas (3 dic 2026): nombre y WhatsApp, avance del Círculo con barra hasta 15 g,
+// código, premios pendientes y "Avisar" por WhatsApp. La usan /admin y /pruebas/panel.
+import { gramos as verGramos, TOPE } from '../../config/circulo';
+import { enlaceAviso, nombreCompleto, type ClienteCirculo } from '../../lib/clientes';
+import { formatoWhatsapp } from '../../lib/whatsapp';
+
+interface Props {
+  clientes: ClienteCirculo[];
+}
+
+const { clientes } = Astro.props;
+---
+
+<ul class="clientes">
+  {
+    clientes.map((c) => {
+      const g = Number(c.gramos);
+      const pendientes = c.premios_pendientes ?? [];
+      return (
+        <li class="cliente">
+          <div class="cabeza">
+            <span class="inicial" aria-hidden="true">
+              {c.nombre.trim().charAt(0).toLocaleUpperCase('es')}
+            </span>
+            <div class="quien">
+              <a href={`/admin/clientes/${c.id}`} class="nombre">
+                {nombreCompleto(c)}
+              </a>
+              <small>{formatoWhatsapp(c.whatsapp)}</small>
+            </div>
+          </div>
+
+          <div class="avance">
+            <div class="cifras">
+              <strong>{verGramos(g)}</strong>
+              <span>{c.proximo_hito ? `próximo premio: ${c.proximo_hito} g` : 'Círculo completo'}</span>
+            </div>
+            <div
+              class="barra"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax={TOPE}
+              aria-valuenow={g}
+              aria-label={`${verGramos(g)} de ${TOPE} g`}
+            >
+              <span style={`width: ${Math.min(100, (g / TOPE) * 100)}%`} />
+              <i style="left: 33.333%" />
+              <i style="left: 66.666%" />
+            </div>
+          </div>
+
+          <div class="pie">
+            <code>{c.codigo_referido}</code>
+            {pendientes.length > 0 && (
+              <span class="etiqueta alerta">Premio pendiente: {pendientes.map((h) => `${h} g`).join(', ')}</span>
+            )}
+            <a class="boton secundario avisar" href={enlaceAviso(c)} target="_blank" rel="noopener">
+              Avisar
+            </a>
+          </div>
+        </li>
+      );
+    })
+  }
+</ul>
+
+<style>
+  .clientes {
+    display: grid;
+    gap: 0.85rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cliente {
+    display: grid;
+    gap: 1rem;
+    align-content: start;
+    padding: 1.1rem;
+    background: var(--panel-tarjeta);
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio);
+    box-shadow: var(--panel-sombra);
+  }
+
+  .cabeza {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .inicial {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 50%;
+    font-weight: 700;
+    color: var(--rojo);
+    background: var(--panel-rojo-suave);
+  }
+
+  .quien {
+    display: grid;
+    min-width: 0;
+  }
+
+  .nombre {
+    overflow: hidden;
+    font-weight: 700;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Toda la tarjeta lleva a la ficha (el enlace del nombre la cubre); Avisar queda encima. */
+  .cliente {
+    position: relative;
+  }
+
+  .nombre::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .avisar {
+    position: relative;
+    z-index: 1;
+  }
+
+  .cifras {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+    font-size: 0.85rem;
+    color: var(--panel-suave);
+  }
+
+  .cifras strong {
+    font-size: 1.15rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--texto);
+  }
+
+  /* Hasta 15 g, con marcas en los premios de 5 y 10 g. */
+  .barra {
+    position: relative;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: #f1ece9;
+  }
+
+  .barra span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #c9a24f, #e8c46f);
+  }
+
+  .barra i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--panel-tarjeta);
+  }
+
+  .pie {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .pie .avisar {
+    min-height: 2.25rem;
+    margin-left: auto;
+    padding: 0.3rem 0.9rem;
+    font-size: 0.9rem;
+  }
+
+  @media (hover: hover) {
+    .cliente {
+      transition: border-color 160ms var(--panel-ease), box-shadow 160ms var(--panel-ease);
+    }
+
+    .cliente:hover {
+      border-color: var(--panel-linea-fuerte);
+      box-shadow: 0 2px 4px rgb(20 10 5 / 0.05), 0 10px 28px rgb(20 10 5 / 0.08);
+    }
+  }
+</style>

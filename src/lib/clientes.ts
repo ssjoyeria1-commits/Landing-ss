@@ -34,6 +34,7 @@ export function enlaceAviso(c: ClienteCirculo): string {
       gramos: Number(c.gramos),
       proximoHito: c.proximo_hito,
       codigoReferido: c.codigo_referido,
+      premiosPendientes: c.premios_pendientes ?? [],
     }),
   );
 }

@@ -224,3 +224,15 @@ export function leerCobro(form: FormData): { cobro: CobroVenta } | { error: stri
   if (!Number.isSafeInteger(pagado) || pagado < 0) return { error: 'Lo pagado al mensajero no es un monto válido.' };
   return { cobro: { medio_pago_id: texto(form, 'medio_pago_id') || null, domicilio_cobrado_cop: cobrado, domicilio_pagado_cop: pagado } };
 }
+
+/**
+ * Apartado (pago parcial que reserva las piezas): si está marcado, el abono inicial (obligatorio). El medio de
+ * pago del formulario es el de ese abono. Sin marcar = venta normal (null).
+ */
+export function leerAbono(form: FormData): { abono: number | null } | { error: string } {
+  if (!form.get('apartado')) return { abono: null };
+  const t = texto(form, 'abono');
+  const n = t ? leerMonto(t) : 0;
+  if (!Number.isSafeInteger(n) || n <= 0) return { error: 'Escribe el abono inicial del apartado.' };
+  return { abono: n };
+}

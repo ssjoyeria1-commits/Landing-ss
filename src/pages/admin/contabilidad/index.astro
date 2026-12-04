@@ -2,7 +2,7 @@
 // Contabilidad: estado de resultados por semana, mes o año (?vista=semana|mes|anio&p=clave).
 import Admin from '../../../layouts/Admin.astro';
 import InformeContable from '../../../components/admin/InformeContable.astro';
-import { hoyBogota } from '../../../lib/formato';
+import { hoyBogota, pesos } from '../../../lib/formato';
 import { armarInforme, leerMovimientos, leerPeriodo, rangoInforme, type Vista } from '../../../lib/contabilidad';
 
 const hoy = hoyBogota();
@@ -19,6 +19,16 @@ try {
 } catch (e) {
   error = e instanceof Error ? e.message : String(e);
 }
+
+// Apartados con saldo: no están en el informe (cuentan al completar el pago); lo abonado es dinero recibido por adelantado.
+const { data: dataApartados } = await Astro.locals.supabase
+  .from('ventas_contables')
+  .select('ingresos_cop, abonado_cop')
+  .eq('anulada', false)
+  .eq('apartado_abierto', true);
+const apartados = (dataApartados ?? []) as { ingresos_cop: number; abonado_cop: number }[];
+const recibido = apartados.reduce((s, a) => s + Number(a.abonado_cop), 0);
+const porCobrar = apartados.reduce((s, a) => s + Number(a.ingresos_cop) - Number(a.abonado_cop), 0);
 ---
 
 <Admin title="Contabilidad">
@@ -27,5 +37,14 @@ try {
     <a class="boton secundario" href="/admin/contabilidad/ajustes">Ajustes (medios de pago y categorías)</a>
   </div>
   {error && <p class="aviso error">No se pudo cargar la contabilidad: {error}</p>}
+  {
+    apartados.length > 0 && (
+      <p class="aviso">
+        {apartados.length} {apartados.length === 1 ? 'apartado abierto' : 'apartados abiertos'}: {pesos(recibido)} recibidos por adelantado y{' '}
+        {pesos(porCobrar)} por cobrar. Entran al informe en la fecha de su último abono.{' '}
+        <a href="/admin/ventas?estado=apartados">Ver apartados</a>
+      </p>
+    )
+  }
   {informe && <InformeContable base="/admin/contabilidad" {...informe} />}
 </Admin>

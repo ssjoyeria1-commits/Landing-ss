@@ -1301,3 +1301,104 @@ test('venta por cantidad: toma esa cantidad de piezas del lote más antiguo y no
   );
   assert.equal(await estadoUnidad(db, libre), 'disponible', 'un error no deja nada a medias');
 });
+
+// ---------------------------------------------------------------------------
+// Apartados: pago parcial que reserva las piezas y abonos hasta completar
+// ---------------------------------------------------------------------------
+
+/** Registra un apartado como admin: la venta de registrar_venta más el abono inicial (y el domicilio). */
+async function apartado(db, abono, { whatsapp, cajas, fecha, domicilio = 0 } = {}, usuario = ADMIN) {
+  const p = {
+    cliente: { whatsapp: whatsapp ?? nuevoWhatsapp(), nombre: 'Lucía', autorizo_datos: true },
+    fecha,
+    cajas: cajas ?? deGramos(6),
+    monto_cop: 1000000,
+  };
+  return como(db, 'authenticated', usuario, async () =>
+    (await uno(db, 'select public.registrar_apartado($1, $2) as r', [p, { monto_cop: abono, domicilio_cobrado_cop: domicilio }])).r,
+  );
+}
+
+async function abonar(db, ventaId, monto, extra = {}) {
+  return como(db, 'authenticated', ADMIN, () =>
+    uno(
+      db,
+      'insert into public.abonos (venta_id, monto_cop, fecha, medio_pago_id) values ($1, $2, coalesce($3::date, privado.hoy()), $4) returning *',
+      [ventaId, monto, extra.fecha ?? null, extra.medio ?? null],
+    ),
+  );
+}
+
+test('apartado: saca las piezas del inventario, pero el Círculo solo suma al completar el pago', async () => {
+  const db = await nuevaBase();
+  const [u] = await inventario(db, [6]);
+  const r = await apartado(db, 400000, { cajas: [{ es_regalo: false, piezas: [{ unidad_id: u }] }], domicilio: 20000 });
+  assert.equal(await estadoUnidad(db, u), 'vendida', 'la pieza queda reservada');
+  const total = Number(r.monto_cop) + 20000;
+
+  let c = await contable(db, r.venta_id);
+  assert.equal(c.apartado_abierto, true);
+  assert.equal(Number(c.abonado_cop), 400000);
+  let k = await circulo(db, r.cliente.id);
+  assert.equal(Number(k.gramos), 0, 'mientras debe, no suma gramos');
+  assert.deepEqual(k.premios_pendientes, [], 'ni premios');
+
+  await abonar(db, r.venta_id, 100000);
+  assert.equal((await contable(db, r.venta_id)).apartado_abierto, true);
+  // Último abono (fecha de mañana, para ver que la venta toma esa fecha).
+  await abonar(db, r.venta_id, total - 500000, { fecha: '2099-01-01' });
+  c = await contable(db, r.venta_id);
+  assert.equal(c.apartado_abierto, false, 'pagado del todo');
+  assert.equal(c.fecha.toISOString().slice(0, 10), '2099-01-01', 'cuenta en la fecha del último abono');
+  k = await circulo(db, r.cliente.id);
+  assert.equal(Number(k.gramos), 6);
+  assert.deepEqual(k.premios_pendientes, [5], 'al completar, el premio se crea solo');
+
+  // Borrar un abono lo vuelve a abrir: deja de sumar y el premio no entregado se quita.
+  await como(db, 'authenticated', ADMIN, () => db.query('delete from public.abonos where venta_id = $1 and monto_cop = 100000', [r.venta_id]));
+  c = await contable(db, r.venta_id);
+  assert.equal(c.apartado_abierto, true);
+  assert.equal(Number((await circulo(db, r.cliente.id)).gramos), 0);
+  const premios = await como(db, 'authenticated', ADMIN, () => uno(db, 'select count(*)::int as n from public.premios where cliente_id = $1', [r.cliente.id]));
+  assert.equal(premios.n, 0);
+});
+
+test('apartado: cada abono con la comisión de su medio de pago; no pasa del saldo ni va en ventas normales', async () => {
+  const db = await nuevaBase();
+  await como(db, 'authenticated', ADMIN, () => db.query("update public.medios_pago set comision_pct = 3 where nombre = 'Datáfono'"));
+  const datafono = (await uno(db, "select id from public.medios_pago where nombre = 'Datáfono'")).id;
+  const r = await apartado(db, 300000);
+  const total = Number(r.monto_cop);
+  const a = await abonar(db, r.venta_id, 200000, { medio: datafono });
+  assert.equal(Number(a.comision_cop), 6000);
+  let c = await contable(db, r.venta_id);
+  assert.equal(Number(c.comision_cop), 6000, 'la comisión de la venta es la de sus abonos');
+  assert.equal(c.medio_pago_id, null);
+
+  await assert.rejects(abonar(db, r.venta_id, total), /supera el saldo/);
+  // Una venta normal no recibe abonos.
+  const normal = await venta(db);
+  await assert.rejects(abonar(db, normal.venta_id, 1000), /Solo los apartados/);
+  // Un apartado anulado tampoco.
+  await como(db, 'authenticated', ADMIN, () => db.query('update public.ventas set anulada = true where id = $1', [r.venta_id]));
+  await assert.rejects(abonar(db, r.venta_id, 1000), /anulado/);
+  // Sin abono inicial no se registra nada.
+  await assert.rejects(apartado(db, 0), /abono inicial/);
+});
+
+test('apartado: solo los admins registran apartados y ven o crean abonos', async () => {
+  const db = await nuevaBase();
+  const r = await apartado(db, 100000);
+  await assert.rejects(apartado(db, 100000, {}, NO_ADMIN), /No autorizado/);
+  const visto = await como(db, 'authenticated', NO_ADMIN, () => uno(db, 'select count(*)::int as n from public.abonos'));
+  assert.equal(visto.n, 0);
+  await assert.rejects(
+    como(db, 'authenticated', NO_ADMIN, () => db.query('insert into public.abonos (venta_id, monto_cop) values ($1, 1000)', [r.venta_id])),
+    /row-level security/,
+  );
+  await assert.rejects(como(db, 'anon', null, () => db.query('select * from public.abonos')), /permission denied/);
+  await assert.rejects(
+    como(db, 'anon', null, () => db.query("select public.registrar_apartado('{}'::jsonb, '{}'::jsonb)")),
+    /permission denied/,
+  );
+});

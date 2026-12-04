@@ -2,14 +2,16 @@
 import Admin from '../../../layouts/Admin.astro';
 import { SITIO } from '../../../config/sitio';
 import { nombreCompleto } from '../../../lib/clientes';
-import { fecha, pesos } from '../../../lib/formato';
+import { fecha, hoyBogota, pesos } from '../../../lib/formato';
 import { qrSvg } from '../../../lib/qr';
 import type { VentaContable } from '../../../lib/contabilidad';
-import { leerCobro, limpiarMensajeRegalo, MAX_MENSAJE_REGALO } from '../../../lib/venta';
+import { leerCobro, leerMonto, limpiarMensajeRegalo, MAX_MENSAJE_REGALO } from '../../../lib/venta';
 
 const { id } = Astro.params;
 const supabase = Astro.locals.supabase;
-let aviso = Astro.url.searchParams.get('nueva')
+let aviso = Astro.url.searchParams.get('apartado')
+  ? 'Apartado guardado: las piezas salieron del inventario. Suma en el Círculo y en Contabilidad cuando se complete el pago.'
+  : Astro.url.searchParams.get('nueva')
   ? 'Venta guardada. Graba cada URL en su sticker, bloquéalo y escanéalo antes de pegarlo.'
   : Astro.url.searchParams.get('aliado')
     ? 'Venta al aliado guardada, pendiente de pago. Cuando pague, márcala pagada en su ficha.'
@@ -36,6 +38,29 @@ if (Astro.request.method === 'POST') {
       if (fallo) error = fallo.message;
       else aviso = 'Se guardaron el cobro y los costos de la venta.';
     }
+  }
+
+  // Apartados: cada abono con su fecha y medio de pago; la base no deja pasar del saldo.
+  if (accion === 'abono') {
+    const monto = leerMonto(String(form.get('monto') ?? ''));
+    const dia = String(form.get('fecha') ?? '');
+    if (!Number.isSafeInteger(monto) || monto <= 0) error = 'Escribe el valor del abono.';
+    else {
+      const { error: fallo } = await supabase.from('abonos').insert({
+        venta_id: id!,
+        monto_cop: monto,
+        fecha: /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : hoyBogota(),
+        medio_pago_id: String(form.get('medio_pago_id') ?? '') || null,
+      });
+      if (fallo) error = fallo.message.startsWith('El abono supera el saldo') ? 'El abono es mayor que lo que falta por pagar.' : fallo.message;
+      else aviso = 'Abono registrado.';
+    }
+  }
+
+  if (accion === 'quitar-abono') {
+    const { error: fallo } = await supabase.from('abonos').delete().eq('id', String(form.get('abono_id'))).eq('venta_id', id!);
+    if (fallo) error = fallo.message;
+    else aviso = 'Abono quitado.';
   }
 
   if (accion === 'regenerar') {
@@ -77,6 +102,13 @@ const [{ data: dataContable }, { data: dataMedios }] = await Promise.all([
   supabase.from('medios_pago').select('id, nombre, comision_pct, activo').order('orden').order('nombre'),
 ]);
 const contable = dataContable as VentaContable | null;
+// Abonos del apartado (si lo es), del más antiguo al más reciente.
+const esApartado = Boolean(contable?.apartado_fecha);
+const { data: dataAbonos } = esApartado
+  ? await supabase.from('abonos').select('id, fecha, monto_cop, comision_cop, medios_pago(nombre)').eq('venta_id', id!).order('fecha').order('created_at')
+  : { data: [] };
+const abonos = (dataAbonos ?? []) as unknown as { id: string; fecha: string; monto_cop: number; comision_cop: number; medios_pago: { nombre: string } | null }[];
+const saldo = contable ? contable.ingresos_cop - contable.abonado_cop : 0;
 const medios = (dataMedios ?? []) as { id: string; nombre: string; comision_pct: number; activo: boolean }[];
 if (Astro.url.searchParams.get('cobro') === 'error') error = 'La venta se guardó, pero no el medio de pago ni el domicilio: escríbelos abajo, en Cobro y costos.';
 
@@ -105,7 +137,7 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
 }
 ---
 
-<Admin title={`Venta del ${fecha(venta.fecha)}`}>
+<Admin title={contable?.apartado_abierto ? `Apartado del ${fecha(contable.apartado_fecha!)}` : `Venta del ${fecha(venta.fecha)}`}>
   <p><a href="/admin/ventas">← Ventas</a></p>
   {aviso && <p class="aviso ok">{aviso}</p>}
   {error && <p class="aviso error">{error}</p>}
@@ -144,6 +176,80 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
   </div>
 
   {
+    contable && esApartado && (
+      <section class="tarjeta">
+        <h2 style="margin-top: 0">
+          Apartado {contable.apartado_abierto ? <span class="etiqueta alerta">Debe {pesos(saldo)}</span> : <span class="etiqueta">Pagado</span>}
+        </h2>
+        <p class="ayuda" style="margin: 0 0 0.75rem">
+          Apartado el {fecha(contable.apartado_fecha!)}.
+          {contable.apartado_abierto
+            ? ' Las piezas ya salieron del inventario. Suma en el Círculo y en Contabilidad cuando se complete el pago.'
+            : ` Pagado del todo: cuenta en Contabilidad el ${fecha(contable.fecha)}.`}
+        </p>
+        <table class="resultado">
+          <tbody>
+            {abonos.map((a) => (
+              <tr>
+                <td>
+                  {fecha(a.fecha)} · {a.medios_pago?.nombre ?? 'Sin medio'}
+                  {a.comision_cop > 0 && <small> (comisión {pesos(a.comision_cop)})</small>}
+                </td>
+                <td class="num">{pesos(a.monto_cop)}</td>
+                <td class="num">
+                  {!venta.anulada && (
+                    <form method="post" class="quitar-abono">
+                      <input type="hidden" name="accion" value="quitar-abono" />
+                      <input type="hidden" name="abono_id" value={a.id} />
+                      <button type="submit" class="enlace">Quitar</button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
+            <tr class="subtotal"><td>Abonado</td><td class="num">{pesos(contable.abonado_cop)}</td><td /></tr>
+            <tr><td>Total a pagar{contable.domicilio_cobrado_cop > 0 && ' (con domicilio)'}</td><td class="num">{pesos(contable.ingresos_cop)}</td><td /></tr>
+            <tr class="subtotal"><td>Saldo</td><td class="num">{pesos(saldo)}</td><td /></tr>
+          </tbody>
+        </table>
+        {
+          contable.apartado_abierto && !venta.anulada && (
+            <form method="post" class="nuevo-abono">
+              <input type="hidden" name="accion" value="abono" />
+              <div class="fila">
+                <div class="campo">
+                  <label for="abono-monto">Abono</label>
+                  <input id="abono-monto" name="monto" inputmode="numeric" autocomplete="off" placeholder={String(saldo)} required />
+                </div>
+                <div class="campo">
+                  <label for="abono-fecha">Fecha</label>
+                  <input id="abono-fecha" name="fecha" type="date" value={hoyBogota()} max={hoyBogota()} />
+                </div>
+                <div class="campo">
+                  <label for="abono-medio">Medio de pago</label>
+                  <select id="abono-medio" name="medio_pago_id">
+                    <option value="">Sin definir</option>
+                    {medios.filter((m) => m.activo).map((m) => (
+                      <option value={m.id}>
+                        {m.nombre}
+                        {Number(m.comision_pct) > 0 && ` (${String(m.comision_pct).replace('.', ',')} %)`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div class="acciones">
+                <button type="submit">Registrar abono</button>
+                <button type="button" class="secundario" id="pagar-saldo" data-saldo={saldo}>Paga todo ({pesos(saldo)})</button>
+              </div>
+            </form>
+          )
+        }
+      </section>
+    )
+  }
+
+  {
     contable && (
       <section class="tarjeta">
         <h2 style="margin-top: 0">Utilidad de la venta</h2>
@@ -170,7 +276,7 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
             {contable.domicilio_pagado_cop > 0 && <tr><td>Mensajero</td><td class="num">− {pesos(contable.domicilio_pagado_cop)}</td></tr>}
             {contable.comision_cop > 0 && (
               <tr>
-                <td>Comisión {contable.medio_pago} ({String(contable.comision_pct).replace('.', ',')} %)</td>
+                <td>{esApartado ? 'Comisión de los abonos' : `Comisión ${contable.medio_pago} (${String(contable.comision_pct).replace('.', ',')} %)`}</td>
                 <td class="num">− {pesos(contable.comision_cop)}</td>
               </tr>
             )}
@@ -190,11 +296,11 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
         )}
 
         <details style="margin-top: 0.75rem">
-          <summary>Cobro y costos (medio de pago, domicilio, empaques)</summary>
+          <summary>{esApartado ? 'Costos (domicilio y empaques)' : 'Cobro y costos (medio de pago, domicilio, empaques)'}</summary>
           <form method="post" style="margin-top: 0.75rem">
             <input type="hidden" name="accion" value="cobro" />
             <div class="fila">
-              <div class="campo">
+              <div class="campo" hidden={esApartado}>
                 <label for="medio_pago_id">Medio de pago</label>
                 <select id="medio_pago_id" name="medio_pago_id">
                   <option value="">Sin definir</option>
@@ -222,7 +328,7 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
                 <input id="domicilio_pagado" name="domicilio_pagado" inputmode="numeric" value={contable.domicilio_pagado_cop || ''} placeholder="0" />
               </div>
             </div>
-            <p class="ayuda">Al cambiar el medio de pago se usa la comisión que ese medio tiene hoy.</p>
+            {!esApartado && <p class="ayuda">Al cambiar el medio de pago se usa la comisión que ese medio tiene hoy.</p>}
             <button type="submit" class="secundario">Guardar</button>
           </form>
         </details>
@@ -337,6 +443,16 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
     font-weight: 600;
   }
 
+  .quitar-abono {
+    margin: 0;
+  }
+
+  .nuevo-abono {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--borde);
+  }
+
   .mensaje-regalo {
     margin-top: 1rem;
     padding-top: 0.75rem;
@@ -379,6 +495,19 @@ function agruparIguales<T extends { descripcion: string; peso_gramos: number; pr
   for (const form of document.querySelectorAll<HTMLFormElement>('.regenerar')) {
     form.addEventListener('submit', (e) => {
       if (!confirm('El código actual dejará de funcionar. ¿Generar uno nuevo?')) e.preventDefault();
+    });
+  }
+
+  // "Paga todo": escribe el saldo en el abono.
+  document.querySelector<HTMLButtonElement>('#pagar-saldo')?.addEventListener('click', (e) => {
+    const campo = document.querySelector<HTMLInputElement>('#abono-monto')!;
+    campo.value = (e.currentTarget as HTMLButtonElement).dataset.saldo!;
+    campo.focus();
+  });
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('.quitar-abono')) {
+    form.addEventListener('submit', (e) => {
+      if (!confirm('¿Quitar este abono?')) e.preventDefault();
     });
   }
 

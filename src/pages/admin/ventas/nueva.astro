@@ -2,7 +2,7 @@
 import Admin from '../../../layouts/Admin.astro';
 import FormularioVenta from '../../../components/admin/FormularioVenta.astro';
 import { hoyBogota } from '../../../lib/formato';
-import { leerCobro, leerEmpaques, leerFormularioVenta, leerVentaAliado } from '../../../lib/venta';
+import { leerAbono, leerCobro, leerEmpaques, leerFormularioVenta, leerVentaAliado } from '../../../lib/venta';
 import { listaPaises, partesWhatsapp } from '../../../lib/whatsapp';
 import { mensajeError, type UnidadDetalle } from '../../../lib/inventario';
 
@@ -17,6 +17,8 @@ if (Astro.request.method === 'POST') {
   const cobro = leerCobro(form);
   // Cajas físicas (solo ventas a clientes): aparte de los chips; sin el campo queda una por chip.
   const empaques = esAliado ? { empaques: null } : leerEmpaques(form);
+  // Apartado: abono inicial con el medio de pago del formulario (solo ventas a clientes).
+  const abono = esAliado ? { abono: null } : leerAbono(form);
 
   if ('error' in leido) {
     error = leido.error;
@@ -24,6 +26,22 @@ if (Astro.request.method === 'POST') {
     error = cobro.error;
   } else if ('error' in empaques) {
     error = empaques.error;
+  } else if ('error' in abono) {
+    error = abono.error;
+  } else if (abono.abono !== null) {
+    // La venta, su domicilio y el primer abono en una sola operación; el Círculo no la cuenta hasta completar el pago.
+    const { data, error: fallo } = await Astro.locals.supabase.rpc('registrar_apartado', {
+      p: leido.payload,
+      p_abono: { monto_cop: abono.abono, ...cobro.cobro },
+    });
+    if (fallo) {
+      error = fallo.message.startsWith('El abono supera el saldo') ? 'El abono inicial es mayor que el total.' : fallo.message;
+    } else {
+      if (empaques.empaques !== null) await Astro.locals.supabase.from('ventas').update({ empaques: empaques.empaques }).eq('id', data.venta_id);
+      const destino = `/admin/ventas/${data.venta_id}?apartado=1`;
+      if (quiereJson) return Response.json({ ok: true, destino });
+      return Astro.redirect(destino);
+    }
   } else {
     const { data, error: fallo } = esAliado
       ? await Astro.locals.supabase.rpc('registrar_venta_aliado', { p: leido.payload })

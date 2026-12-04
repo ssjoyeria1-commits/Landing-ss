@@ -27,6 +27,10 @@ export interface VentaContable {
   ingresos_cop: number;
   costos_cop: number;
   utilidad_cop: number;
+  /** Apartado: día en que se apartó (null = venta normal), si aún debe saldo y cuánto lleva abonado. */
+  apartado_fecha: string | null;
+  apartado_abierto: boolean;
+  abonado_cop: number;
 }
 
 export interface Gasto {
@@ -121,11 +125,11 @@ async function todas<T>(consulta: (desde: number, hasta: number) => PromiseLike<
   }
 }
 
-/** Ventas vigentes (no anuladas) y gastos entre dos fechas, inclusive. */
+/** Ventas vigentes (no anuladas ni apartados con saldo) y gastos entre dos fechas, inclusive. Un apartado cuenta en la fecha de su último abono. */
 export async function leerMovimientos(supabase: Supabase, inicio: string, fin: string) {
   const [ventas, gastos] = await Promise.all([
     todas<VentaContable>((d, h) =>
-      supabase.from('ventas_contables').select('*').eq('anulada', false).gte('fecha', inicio).lte('fecha', fin).order('fecha').order('id').range(d, h),
+      supabase.from('ventas_contables').select('*').eq('anulada', false).eq('apartado_abierto', false).gte('fecha', inicio).lte('fecha', fin).order('fecha').order('id').range(d, h),
     ),
     todas<Gasto>((d, h) =>
       supabase.from('gastos').select('*, categorias_gasto(nombre, es_empaque)').gte('fecha', inicio).lte('fecha', fin).order('fecha').order('id').range(d, h),

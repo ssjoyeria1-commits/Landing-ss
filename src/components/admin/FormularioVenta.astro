@@ -104,11 +104,11 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
     <h2 style="margin-top: 0">Venta</h2>
     <div class="fila">
       <div class="campo">
-        <label for="fecha">Fecha</label>
+        <label for="fecha" id="etiqueta-fecha">Fecha</label>
         <input id="fecha" name="fecha" type="date" value={hoy} max={hoy} />
       </div>
       <div class="campo">
-        <label for="medio_pago_id">Medio de pago</label>
+        <label for="medio_pago_id" id="etiqueta-medio">Medio de pago</label>
         <select id="medio_pago_id" name="medio_pago_id">
           <option value="">Sin definir</option>
           {
@@ -122,6 +122,11 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
         </select>
       </div>
     </div>
+
+    <label class="check apartado" id="campo-apartado" hidden={tipoInicial !== 'cliente'}>
+      <input type="checkbox" name="apartado" id="apartado" />
+      <span>Es un apartado <small>(paga una parte ahora y el resto en abonos)</small></span>
+    </label>
 
     <div id="seccion-cajas" hidden={tipoInicial !== 'cliente'}>
       <div id="cajas"></div>
@@ -137,6 +142,10 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
 
     <div class="resumen">
       <div class="ajustes">
+        <div class="campo" id="campo-abono" hidden>
+          <label for="abono">Abono inicial</label>
+          <input id="abono" name="abono" inputmode="numeric" autocomplete="off" placeholder="0" />
+        </div>
         <div class="campo">
           <label for="descuento">Descuento</label>
           <input id="descuento" name="descuento" inputmode="numeric" autocomplete="off" placeholder="0" />
@@ -155,7 +164,7 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
         </div>
       </div>
       <p class="ayuda nota-ajustes">
-        Valores en pesos.
+        Valores en pesos.{" "}
         <span id="ayuda-empaques">Cajas: las físicas que lleva la venta (0 si no lleva; 1 si un regalo y una pieza propia van juntos).</span>
         El empaque, el mensajero y la comisión del medio de pago se restan en la utilidad.
       </p>
@@ -433,6 +442,24 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
     min-height: 3.5rem;
   }
 
+  .apartado {
+    margin: 0 0 1rem;
+    padding: 0.7rem 0.85rem;
+    border: 1px solid var(--panel-linea);
+    border-radius: var(--panel-radio-chico);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .apartado:has(input:checked) {
+    border-color: var(--rojo);
+    background: var(--panel-rojo-suave);
+  }
+
+  .apartado small {
+    font-weight: 400;
+  }
+
   .tipo-venta {
     display: flex;
     flex-wrap: wrap;
@@ -675,16 +702,37 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
     const d = monto(descuento.value);
     const total = Math.max(subtotal - d, 0);
     const envio = monto(domicilio.value);
+    const abono = !aliado && esApartado() ? monto(campoAbono.value) : 0;
     const filas = [fila(`Subtotal (${n} ${n === 1 ? 'pieza' : 'piezas'}${aliado ? ', precio de aliado' : ''})`, pesos.format(subtotal))];
     if (d) filas.push(fila('Descuento', `− ${pesos.format(d)}`));
     if (envio) {
-      filas.push(fila('Total de la venta', pesos.format(total)), fila('Domicilio', `+ ${pesos.format(envio)}`), fila('A cobrar', pesos.format(total + envio), true));
+      filas.push(fila('Total de la venta', pesos.format(total)), fila('Domicilio', `+ ${pesos.format(envio)}`), fila('A cobrar', pesos.format(total + envio), !abono));
     } else {
-      filas.push(fila('Total', pesos.format(total), true));
+      filas.push(fila('Total', pesos.format(total), !abono));
     }
+    if (abono) filas.push(fila('Abono inicial', `− ${pesos.format(abono)}`), fila('Saldo', pesos.format(Math.max(total + envio - abono, 0)), true));
     totales.replaceChildren(...filas);
   }
   domicilio.addEventListener('input', () => actualizarTotales());
+
+  // Apartado: abono inicial (con el medio de pago de arriba) y el saldo en el resumen.
+  const casillaApartado = document.querySelector<HTMLInputElement>('#apartado')!;
+  const campoAbono = document.querySelector<HTMLInputElement>('#abono')!;
+  const esApartado = () => casillaApartado.checked;
+  function mostrarApartado() {
+    const si = esApartado() && modo() !== 'aliado';
+    document.querySelector<HTMLElement>('#campo-abono')!.hidden = !si;
+    document.querySelector<HTMLElement>('#etiqueta-fecha')!.textContent = si ? 'Fecha del apartado' : 'Fecha';
+    document.querySelector<HTMLElement>('#etiqueta-medio')!.textContent = si ? 'Medio de pago del abono' : 'Medio de pago';
+    document.querySelector<HTMLButtonElement>('#guardar')!.textContent =
+      modo() === 'aliado' ? 'Guardar venta al aliado' : si ? 'Guardar apartado y generar códigos' : 'Guardar venta y generar códigos';
+    actualizarTotales();
+  }
+  casillaApartado.addEventListener('change', () => {
+    mostrarApartado();
+    if (esApartado()) campoAbono.focus();
+  });
+  campoAbono.addEventListener('input', () => actualizarTotales());
   descuento.addEventListener('input', actualizarTotales);
   contenedor.addEventListener('input', actualizarTotales);
 
@@ -946,11 +994,11 @@ const { error, unidades, aliados, mediosPago, paises, hoy, aliadoInicial, tipoIn
     document.querySelector<HTMLElement>('#seccion-cliente')!.hidden = aliado;
     document.querySelector<HTMLElement>('#seccion-cajas')!.hidden = aliado;
     document.querySelector<HTMLElement>('#piezas-aliado')!.hidden = !aliado;
+    document.querySelector<HTMLElement>('#campo-apartado')!.hidden = aliado;
     document.querySelector<HTMLElement>('#campo-empaques')!.hidden = aliado;
     document.querySelector<HTMLElement>('#ayuda-empaques')!.hidden = aliado;
-    document.querySelector<HTMLButtonElement>('#guardar')!.textContent = aliado ? 'Guardar venta al aliado' : 'Guardar venta y generar códigos';
     if (!inicio) errorBox.hidden = true;
-    actualizarTotales();
+    mostrarApartado();
   }
   for (const r of document.querySelectorAll<HTMLInputElement>('input[name="tipo"]')) r.addEventListener('change', () => cambiarModo());
   agregarCaja();

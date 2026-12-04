@@ -40,13 +40,13 @@ const fechaValida = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? 
 const q = limpiarBusqueda(parametros.get('q') ?? '');
 const desde = fechaValida(parametros.get('desde'));
 const hasta = fechaValida(parametros.get('hasta'));
-const estado = ['activas', 'anuladas', 'todas'].includes(parametros.get('estado') ?? '') ? parametros.get('estado')! : 'activas';
+const estado = ['activas', 'apartados', 'anuladas', 'todas'].includes(parametros.get('estado') ?? '') ? parametros.get('estado')! : 'activas';
 const esReferencia = /^ss-/i.test(q);
 
 let consulta = supabase
   .from('ventas')
   .select(
-    `id, fecha, monto_cop, descuento_cop, anulada, nota, created_at, pagada_aliado_at, clientes${!esReferencia && q ? '!inner' : ''}(nombre, apellido), aliados(nombre), cajas${esReferencia ? '!inner' : ''}(referencia, es_regalo, piezas(count))`,
+    `id, fecha, monto_cop, descuento_cop, domicilio_cobrado_cop, anulada, nota, created_at, pagada_aliado_at, apartado_abierto, abonos(monto_cop), clientes${!esReferencia && q ? '!inner' : ''}(nombre, apellido), aliados(nombre), cajas${esReferencia ? '!inner' : ''}(referencia, es_regalo, piezas(count))`,
   )
   .order('fecha', { ascending: false })
   .order('created_at', { ascending: false })
@@ -55,7 +55,8 @@ if (q && esReferencia) consulta = consulta.ilike('cajas.referencia', `*${q}*`);
 else if (q) consulta = consulta.or(`nombre.ilike.*${q}*,apellido.ilike.*${q}*`, { referencedTable: 'clientes' });
 if (desde) consulta = consulta.gte('fecha', desde);
 if (hasta) consulta = consulta.lte('fecha', hasta);
-if (estado !== 'todas') consulta = consulta.eq('anulada', estado === 'anuladas');
+if (estado === 'apartados') consulta = consulta.eq('anulada', false).eq('apartado_abierto', true);
+else if (estado !== 'todas') consulta = consulta.eq('anulada', estado === 'anuladas');
 
 const { data, error: falloLista } = await consulta;
 type Fila = {
@@ -63,7 +64,10 @@ type Fila = {
   fecha: string;
   monto_cop: number;
   descuento_cop: number;
+  domicilio_cobrado_cop: number;
   anulada: boolean;
+  apartado_abierto: boolean;
+  abonos: { monto_cop: number }[];
   nota: string | null;
   pagada_aliado_at: string | null;
   clientes: { nombre: string; apellido: string | null } | null;
@@ -73,6 +77,8 @@ type Fila = {
 const ventas = (data ?? []) as unknown as Fila[];
 const total = ventas.filter((v) => !v.anulada).reduce((s, v) => s + Number(v.monto_cop), 0);
 const hoy = hoyBogota();
+/** Lo que falta por pagar de un apartado abierto (piezas + domicilio − abonos). */
+const saldo = (v: Fila) => Number(v.monto_cop) + Number(v.domicilio_cobrado_cop) - v.abonos.reduce((s, a) => s + Number(a.monto_cop), 0);
 const accionMasiva = estado === 'anuladas' ? 'reactivar' : 'anular';
 ---
 
@@ -89,6 +95,7 @@ const accionMasiva = estado === 'anuladas' ? 'reactivar' : 'anular';
     <input id="hasta" name="hasta" type="date" value={hasta} max={hoy} style="max-width: 10.5rem" />
     <select name="estado" aria-label="Estado" style="max-width: 9rem">
       <option value="activas" selected={estado === 'activas'}>Activas</option>
+      <option value="apartados" selected={estado === 'apartados'}>Apartados</option>
       <option value="anuladas" selected={estado === 'anuladas'}>Anuladas</option>
       <option value="todas" selected={estado === 'todas'}>Todas</option>
     </select>
@@ -164,7 +171,15 @@ const accionMasiva = estado === 'anuladas' ? 'reactivar' : 'anular';
                       {pesos(v.monto_cop)}
                       {v.descuento_cop > 0 && <small style="display: block">desc. {pesos(v.descuento_cop)}</small>}
                     </td>
-                    <td>{v.anulada ? <span class="etiqueta alerta">Anulada</span> : 'Activa'}</td>
+                    <td>
+                      {v.anulada ? (
+                        <span class="etiqueta alerta">Anulada</span>
+                      ) : v.apartado_abierto ? (
+                        <span class="etiqueta alerta">Apartado · debe {pesos(saldo(v))}</span>
+                      ) : (
+                        'Activa'
+                      )}
+                    </td>
                   </tr>
                 );
               })}

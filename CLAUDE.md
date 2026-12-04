@@ -33,7 +33,7 @@ En cada comando de PowerShell, recargar el PATH primero (Node y Git se instalaro
 |---|---|
 | Servidor local | `npm run dev` (o `preview_start` con `astro-dev` de `.claude/launch.json`) → http://127.0.0.1:4321 |
 | Revisar tipos | `npx astro check` (debe dar 0 errores) |
-| Pruebas de la base de datos | `npm run test:db` (PGlite, sin servidor; 57 pruebas) |
+| Pruebas de la base de datos | `npm run test:db` (PGlite, sin servidor; 60 pruebas) |
 | Publicar | `npm run build` y luego `npx wrangler deploy` |
 | Tipos de las variables | `npm run types` (usa `--include-runtime=false`; ver abajo) |
 | Aplicar migraciones | `npx supabase db push --linked --dry-run`, luego sin `--dry-run` y con `--yes` |
@@ -79,6 +79,12 @@ En cada comando de PowerShell, recargar el PATH primero (Node y Git se instalaro
   anota. `premios.codigo_chip`, `referencia`, nota pública `detalle`; `pagina_caja` devuelve `tipo: premio` (bienvenida,
   "Tu premio" con certificado 18K y el Círculo). URL, QR y nota de cada caja en la ficha del cliente.
   Pruebas: `/pruebas/casos?datos=premio|premio-elite`.
+- **Apartados** (4 dic 2026, migración `20261204120000_apartados.sql`): en Registrar venta, "Es un apartado" con abono inicial
+  (`registrar_apartado(p, p_abono)`, todo o nada). Tabla `abonos` (fecha, monto, medio de pago y comisión propios; no pasa del
+  saldo). `ventas.apartado_fecha` y `apartado_abierto` (debe saldo): mientras está abierto no suma en el Círculo ni en
+  Contabilidad; al completar el pago, `ventas.fecha` pasa a la del último abono y la comisión de la venta es la suma de las de
+  sus abonos (lo hace `privado.ventas_costos`). Abonos y saldo en el detalle de la venta; filtro "Apartados" en Ventas; aviso
+  de apartados abiertos en Contabilidad. Informes (`piezas_vendidas`) sí incluye los abiertos (sus piezas ya salieron).
 - `src/components/caja/LogoCirculo.astro` — avance del Círculo con el símbolo (11 nov 2026): nivel 1 (5 g) el rombo de
   abajo, nivel 2 (10 g) los de abajo y el del centro, nivel 3 (15 g) todo en oro; los ganados parpadean en dorado
   (interior y contorno) fila por fila hacia arriba. Lo usan la página del chip (`Circulo.astro`, con la frase

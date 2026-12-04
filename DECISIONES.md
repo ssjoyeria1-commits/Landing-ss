@@ -35,3 +35,10 @@ Complementa `Especificación landing NFC – SS Joyería.md`. Acordadas el 25 de
 ## Configuración
 
 - Plantillas de WhatsApp y regla de referidos en un archivo de configuración del código (no editables desde el admin en la v1).
+
+## Apartados (4 dic 2026)
+
+- Un cliente puede apartar piezas con un pago parcial y pagar el resto en abonos. Las piezas salen del inventario desde el apartado.
+- El Círculo suma los gramos del apartado (y genera premios) solo cuando se completa el pago.
+- En Contabilidad, el apartado cuenta como venta en la fecha del último abono; mientras tenga saldo queda por fuera y se muestra aparte (recibido por adelantado y por cobrar).
+- Cada abono lleva su propio medio de pago y su comisión.
